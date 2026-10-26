@@ -116,6 +116,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     return False
 
+  def update_assist_indicators(self, long_engaged: bool) -> None:
+    # Only surface the assists to the UI while they can actually act on the car
+    self.launch_assist_indicator = bool(long_engaged and self.launch_assist_active)
+    self.halt_assist_indicator = bool(long_engaged and self.mpc.park_assist_active)
+
   def update(self, sm):
     LongitudinalPlannerSP.update(self, sm)
 
@@ -208,6 +213,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if self.mpc.park_assist_active and sm['carState'].vEgo <= LAUNCH_MAX_EGO_SPEED:
       output_a_target = output_a_target_mpc
       self.output_should_stop = output_should_stop_mpc
+
+    self.update_assist_indicators(self.CP.openpilotLongitudinalControl and not reset_state)
 
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
