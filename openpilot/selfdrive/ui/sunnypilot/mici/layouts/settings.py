@@ -6,13 +6,13 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.selfdrive.ui.mici.layouts.settings import settings as OP
 from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsBigButton
-from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici, EngagedConfirmationButton
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import C4_UI, gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 
 ICON_SIZE = 70
@@ -74,6 +74,16 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(0, self._disable_offroad_btn)
     # end slot: enable-offroad (right of developer)
     items.append(self._enable_offroad_btn_offroad)
+
+    # comma 4 UI running on a comma 3/3X (Tweaks > Use comma 4 Driving UI): the way back, as this UI has no Tweaks menu
+    if C4_UI:
+      def use_3x_ui():
+        ui_state.params.put_bool("UseC4UI", False, block=True)
+        ui_state.params.put_bool("DoReboot", True, block=True)
+
+      items.append(EngagedConfirmationButton("use 3X UI", "reboot to 3X UI",
+                                             gui_app.texture("icons_mici/settings/device/reboot.png", 64, 70), use_3x_ui,
+                                             exit_on_confirm=False))
 
     self._scroller._items.clear()
     for item in items:

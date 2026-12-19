@@ -55,7 +55,8 @@ def _text_shadow(font: rl.Font, text: str, size: int, clip: rl.Rectangle) -> np.
   k = screen.shape[1] // gui_app.width
   text_size = measure_text_cached(font, text, size)
   w, h = min(int(text_size.x) + 1, gui_app.width), min(int(text_size.y) + 1, gui_app.height)
-  region = screen[screen.shape[0] - h * k:, :w * k]
+  ox, oy = gui_app.render_offset  # nonzero only for the comma 4 UI on comma 3/3X
+  region = screen[screen.shape[0] - oy - h * k:screen.shape[0] - oy, ox:ox + w * k]
   saved = region.copy()
   region[:] = 0
   rl.begin_scissor_mode(0, 0, w, h)

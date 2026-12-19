@@ -31,6 +31,10 @@ MAX_TOUCH_SLOTS = 2
 TOUCH_HISTORY_TIMEOUT = 3.0  # Seconds before touch points fade out
 
 BIG_UI = os.getenv("BIG", "0") == "1"
+# sunnypilot: run the comma 4 UI on comma 3/3X hardware, scaled up to fill the screen.
+# selfdrive/ui/ui.py sets SP_C4_UI from the UseC4UI param; other UI processes (setup, updater, spinner) never set it
+C4_UI = os.getenv("SP_C4_UI") == "1" and HARDWARE.get_device_type() in ('tici', 'tizi')
+C4_UI_NATIVE_SIZE = (2160, 1080)
 ENABLE_VSYNC = os.getenv("ENABLE_VSYNC", "0") == "1"
 SHOW_FPS = os.getenv("SHOW_FPS") == "1"
 SHOW_TOUCHES = os.getenv("SHOW_TOUCHES") == "1"
@@ -133,8 +137,9 @@ class MouseEvent(NamedTuple):
 
 
 class MouseState:
-  def __init__(self, scale: float = 1.0):
+  def __init__(self, scale: float = 1.0, offset: tuple[float, float] = (0.0, 0.0)):
     self._scale = scale
+    self._offset = offset
     self._events: deque[MouseEvent] = deque(maxlen=MOUSE_THREAD_RATE)  # bound event list
     self._prev_mouse_event: list[MouseEvent | None] = [None] * MAX_TOUCH_SLOTS
 
@@ -173,8 +178,8 @@ class MouseState:
     #  detect swipe-stop-lift via event gaps instead of the fragile decel heuristic.
     for slot in range(MAX_TOUCH_SLOTS):
       mouse_pos = rl.get_touch_position(slot)
-      x = mouse_pos.x / self._scale if self._scale != 1.0 else mouse_pos.x
-      y = mouse_pos.y / self._scale if self._scale != 1.0 else mouse_pos.y
+      x = (mouse_pos.x - self._offset[0]) / self._scale if self._scale != 1.0 else mouse_pos.x
+      y = (mouse_pos.y - self._offset[1]) / self._scale if self._scale != 1.0 else mouse_pos.y
       ev = MouseEvent(
         MousePos(x, y),
         slot,
@@ -212,6 +217,16 @@ class GuiApplication(GuiApplicationExt):
     self._scaled_width += self._scaled_width % 2
     self._scaled_height += self._scaled_height % 2
 
+    # where the scaled UI is drawn in the window, to center it. Only nonzero for C4_UI
+    self._offset: tuple[int, int] = (0, 0)
+    if C4_UI:
+      # fill the native screen with the largest whole-number scale. A whole number keeps screen readbacks
+      # (the comma 4 HUD's text shadows) pixel-aligned; the leftover becomes black bars
+      native_w, native_h = C4_UI_NATIVE_SIZE
+      self._scale = float(max(1, min(native_w // self._width, native_h // self._height)))
+      self._scaled_width, self._scaled_height = native_w, native_h
+      self._offset = ((native_w - int(self._width * self._scale)) // 2, (native_h - int(self._height * self._scale)) // 2)
+
     self._ffmpeg_proc: subprocess.Popen | None = None
     self._ffmpeg_queue: queue.Queue | None = None
     self._ffmpeg_thread: threading.Thread | None = None
@@ -224,7 +239,7 @@ class GuiApplication(GuiApplicationExt):
     self._nav_stack_ticks: list[Callable[[], None]] = []
     self._nav_stack_widgets_to_render = 1 if self.big_ui() else 2
 
-    self._mouse = MouseState(self._scale)
+    self._mouse = MouseState(self._scale, self._offset)
     self._mouse_events: list[MouseEvent] = []
     self._last_mouse_event: MouseEvent = MouseEvent(MousePos(0, 0), 0, False, False, False, 0.0)
 
@@ -612,6 +627,8 @@ class GuiApplication(GuiApplicationExt):
 
         if self._scale != 1.0:
           rl.rl_push_matrix()
+          if self._offset != (0, 0):
+            rl.rl_translatef(self._offset[0], self._offset[1], 0)
           rl.rl_scalef(self._scale, self._scale, 1.0)
 
         # Allow a Widget to still run a function regardless of the stack depth
@@ -688,6 +705,11 @@ class GuiApplication(GuiApplicationExt):
     return self._width
 
   @property
+  def render_offset(self) -> tuple[int, int]:
+    """where the scaled UI starts in the window, in screen pixels"""
+    return self._offset
+
+  @property
   def height(self):
     return self._height
 
@@ -730,7 +752,7 @@ class GuiApplication(GuiApplicationExt):
 
     def _begin_scissor_mode_scaled(x, y, width, height):
       return orig_begin_scissor_mode(
-        int(x * self._scale), int(y * self._scale),
+        int(x * self._scale) + self._offset[0], int(y * self._scale) + self._offset[1],
         int(math.ceil(width * self._scale)), int(math.ceil(height * self._scale)))
 
     vars(rl).update(begin_scissor_mode=_begin_scissor_mode_scaled)
@@ -831,7 +853,7 @@ class GuiApplication(GuiApplicationExt):
 
   @staticmethod
   def big_ui() -> bool:
-    return HARDWARE.get_device_type() in ('tici', 'tizi') or BIG_UI
+    return (HARDWARE.get_device_type() in ('tici', 'tizi') and not C4_UI) or BIG_UI
 
 
 gui_app = GuiApplication()

@@ -11,9 +11,11 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import simple_button_item_sp, toggle_item_sp
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets import DialogResult, Widget
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
@@ -85,6 +87,15 @@ class TweaksLayout(Widget):
                             "Metrics below the chevron (Visuals > Display Metrics Below Chevron) are not affected."),
       param="HideLeadChevron",
     )
+    self._use_c4_ui = toggle_item_sp(
+      title=lambda: tr("Use comma 4 Driving UI"),
+      description=lambda: tr("Run the comma 4 interface on this device, scaled up to fill the screen. Settings then use the " +
+                            "comma 4 layout, which has no Tweaks menu: switch back from its settings with \"use 3X UI\". " +
+                            "Takes effect after a reboot."),
+      param="UseC4UI",
+      callback=self._on_use_c4_ui,
+      enabled=lambda: not ui_state.engaged,
+    )
     self._auto_lock_button = simple_button_item_sp(
       button_text=lambda: tr("Auto Door Lock"),
       button_width=800,
@@ -100,6 +111,7 @@ class TweaksLayout(Widget):
       self._park_assist_button,
       self._reverse_cruise,
       self._hide_lead_chevron,
+      self._use_c4_ui,
       self._auto_lock_button,
     ], line_separator=True, spacing=0)
 
@@ -129,6 +141,14 @@ class TweaksLayout(Widget):
       self._park_layout.show_event()
     elif panel == PanelType.AUTO_LOCK:
       self._auto_lock_layout.show_event()
+
+  @staticmethod
+  def _on_use_c4_ui(state: bool):
+    def _reboot(result):
+      if result == DialogResult.CONFIRM and not ui_state.engaged:
+        ui_state.params.put_bool("DoReboot", True)
+
+    gui_app.push_widget(ConfirmDialog(tr("Reboot required to switch the interface. Reboot now?"), tr("Reboot"), callback=_reboot))
 
   @staticmethod
   def _on_reverse_cruise(state: bool):

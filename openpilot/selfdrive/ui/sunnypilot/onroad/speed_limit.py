@@ -15,7 +15,7 @@ from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
 from openpilot.common.hardware import HARDWARE
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import C4_UI, gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.sunnypilot.lib.utils import AlertFadeAnimator
@@ -48,7 +48,7 @@ class IconSide(StrEnum):
 
 
 class SpeedLimitAlertRenderer:
-  ARROW_SIZE = 90 if HARDWARE.get_device_type() == 'mici' else 200
+  ARROW_SIZE = 90 if HARDWARE.get_device_type() == 'mici' or C4_UI else 200
 
   def __init__(self):
     self.arrow_up = gui_app.texture("../../sunnypilot/selfdrive/assets/img_plus_arrow_up.png", self.ARROW_SIZE, self.ARROW_SIZE)

@@ -12,7 +12,7 @@ import raylib_nb as rl
 
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import Params
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import C4_UI, gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
@@ -22,7 +22,7 @@ class ScreenSaverSP(Widget):
     super().__init__()
     self.set_rect(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
     self._params = params or Params()
-    self._is_mici = HARDWARE.get_device_type() == 'mici' or (HARDWARE.get_device_type() == "pc" and os.getenv("BIG") != "1")
+    self._is_mici = HARDWARE.get_device_type() == 'mici' or C4_UI or (HARDWARE.get_device_type() == "pc" and os.getenv("BIG") != "1")
 
     self.x = 0.0
     self.y = 100.0

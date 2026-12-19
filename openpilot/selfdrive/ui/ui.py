@@ -6,7 +6,13 @@ import time
 
 from openpilot.cereal import messaging
 from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.params import Params
 from openpilot.common.realtime import Priority, config_realtime_process
+
+# sunnypilot: the comma 4 UI on comma 3/3X. Read before application is imported: it sizes the window on import
+if Params().get_bool("UseC4UI"):
+  os.environ["SP_C4_UI"] = "1"
+
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
 from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
