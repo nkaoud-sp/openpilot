@@ -79,6 +79,12 @@ class TweaksLayout(Widget):
       callback=self._on_reverse_cruise,
       enabled=lambda: not ui_state.engaged,
     )
+    self._hide_lead_chevron = toggle_item_sp(
+      title=lambda: tr("Hide Lead Chevron"),
+      description=lambda: tr("Hide the chevron drawn under the lead vehicle on the driving screen. " +
+                            "Metrics below the chevron (Visuals > Display Metrics Below Chevron) are not affected."),
+      param="HideLeadChevron",
+    )
     self._auto_lock_button = simple_button_item_sp(
       button_text=lambda: tr("Auto Door Lock"),
       button_width=800,
@@ -93,6 +99,7 @@ class TweaksLayout(Widget):
       self._park_assist,
       self._park_assist_button,
       self._reverse_cruise,
+      self._hide_lead_chevron,
       self._auto_lock_button,
     ], line_separator=True, spacing=0)
 
