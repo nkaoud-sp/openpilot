@@ -47,6 +47,10 @@ class LongitudinalPlannerSP:
     self.output_a_target = 0.
     self.stop_hold = StopHold()
 
+    # Set by the planner while Launch / Halt Assist are actively shaping the plan
+    self.launch_assist_indicator = False
+    self.halt_assist_indicator = False
+
   # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
   @property
   def output_should_stop(self) -> bool:
@@ -55,10 +59,6 @@ class LongitudinalPlannerSP:
   @output_should_stop.setter
   def output_should_stop(self, should_stop: bool) -> None:
     self.stop_hold.update(should_stop)
-
-    # Set by the planner while Launch / Halt Assist are actively shaping the plan
-    self.launch_assist_indicator = False
-    self.halt_assist_indicator = False
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     CS = sm['carState']
