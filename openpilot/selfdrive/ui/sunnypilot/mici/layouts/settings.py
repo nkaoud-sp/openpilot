@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.tweaks import TweaksLayoutMici
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import C4_UI, gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -66,8 +67,13 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
     items = self._scroller._items.copy()
 
+    tweaks_panel = TweaksLayoutMici()
+    tweaks_btn = SettingsBigButton(tr("tweaks"), "", gui_app.texture("icons_mici/settings.png", 64, 64))
+    tweaks_btn.set_click_callback(lambda: gui_app.push_widget(tweaks_panel))
+
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
+    items.insert(2, tweaks_btn)  # after models
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)
