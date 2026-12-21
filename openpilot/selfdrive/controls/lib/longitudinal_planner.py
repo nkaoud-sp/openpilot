@@ -72,6 +72,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dynamic_follow_curve = DYNAMIC_T_FOLLOW_CURVE
     self.park_assist = False
     self.park_distance = STOP_DISTANCE
+    self.radar_only_lead = False
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -87,7 +88,12 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.dynamic_follow_curve = self.params.get("DynamicFollowCurve", return_default=True) / 100.0
       self.park_assist = self.params.get_bool("ParkAssist")
       self.park_distance = self.params.get("ParkDistance", return_default=True) / 100.0
+      self.radar_only_lead = self.params.get_bool("RadarOnlyLead")
     self.param_read_frame += 1
+
+  def lead_model(self, sm):
+    # Radar-Only Lead Tracking: predict the lead's motion from radar alone, as before the model/radar fusion
+    return None if self.radar_only_lead else sm['modelV2']
 
   def launch_assist_ready(self, sm) -> bool:
     if not self.launch_assist:
@@ -167,7 +173,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     }
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, **tweaks_kwargs)
+      self.mpc.update(self.lead_model(sm), sm['radarState'], personality=personality, **tweaks_kwargs)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality, **tweaks_kwargs)

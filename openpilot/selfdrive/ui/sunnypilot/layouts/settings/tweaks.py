@@ -73,6 +73,13 @@ class TweaksLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.PARK),
     )
+    self._radar_only_lead = toggle_item_sp(
+      title=lambda: tr("Radar-Only Lead Tracking"),
+      description=lambda: tr("Predict how the lead vehicle will move from radar alone, as sunnypilot did before 1.0, instead of " +
+                            "blending in the driving model's prediction. Following and stopping behind a lead then feel like " +
+                            "older versions. Requires openpilot longitudinal control."),
+      param="RadarOnlyLead",
+    )
     self._reverse_cruise = toggle_item_sp(
       title=lambda: tr("Reverse Cruise Increase"),
       description=lambda: tr("Make a short cruise-control button press increase the set speed by 5 instead of 1. " +
@@ -109,6 +116,7 @@ class TweaksLayout(Widget):
       self._launch_assist_button,
       self._park_assist,
       self._park_assist_button,
+      self._radar_only_lead,
       self._reverse_cruise,
       self._hide_lead_chevron,
       self._use_c4_ui,

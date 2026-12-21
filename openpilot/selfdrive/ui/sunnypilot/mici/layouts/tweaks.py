@@ -119,6 +119,11 @@ class TweaksLayoutMici(NavScroller):
                                       description="How close to stop behind a stopped lead.", icon=car_icon)
     standstill_gap.set_enabled(lambda: self._halt_assist._checked)
 
+    # lead tracking
+    self._radar_only_lead = BigParamControl("radar-only lead tracking", "RadarOnlyLead",
+                                            description="Predict the lead's motion from radar alone, as before 1.0,\n" +
+                                                        "instead of blending in the driving model's prediction.")
+
     # toyota reverse cruise
     self._reverse_cruise = BigParamControl("reverse cruise increase", "ToyotaReverseCruise", toggle_callback=self._on_reverse_cruise,
                                            description="A short cruise button press changes the set speed by 5 instead of 1.\n" +
@@ -134,7 +139,7 @@ class TweaksLayoutMici(NavScroller):
     for btn in (self._auto_windows, self._auto_mirrors):
       btn.set_enabled(lambda: self._auto_lock._checked)
 
-    self._toggles = (self._dynamic_follow, self._launch_assist, self._halt_assist, self._reverse_cruise,
+    self._toggles = (self._dynamic_follow, self._launch_assist, self._halt_assist, self._radar_only_lead, self._reverse_cruise,
                      self._auto_lock, self._auto_windows, self._auto_mirrors)
     self._value_buttons = (follow_min, follow_max, follow_curve, launch_eagerness, standstill_gap)
 
@@ -142,6 +147,7 @@ class TweaksLayoutMici(NavScroller):
       self._dynamic_follow, follow_min, follow_max, follow_curve,
       self._launch_assist, launch_eagerness,
       self._halt_assist, standstill_gap,
+      self._radar_only_lead,
       self._reverse_cruise,
       self._auto_lock, self._auto_windows, self._auto_mirrors,
     ])
