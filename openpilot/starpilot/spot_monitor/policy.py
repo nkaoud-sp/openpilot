@@ -194,7 +194,7 @@ class WarningState:
 
 class WarningPolicy:
   def __init__(self, *, threshold: float = 0.85, smooth_seconds: float = 0.3):
-    if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0.8 <= threshold <= 1.0 or \
+    if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0.2 <= threshold <= 1.0 or \
        type(smooth_seconds) not in (int, float) or not math.isfinite(smooth_seconds) or not 0.01 <= smooth_seconds <= 0.5:
       raise ValueError("Invalid V-ASM warning settings")
     self.threshold = float(threshold)

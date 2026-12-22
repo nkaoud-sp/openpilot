@@ -66,7 +66,7 @@ def test_legacy_thresholds_migrate_once_without_losing_regions_or_enabled_state(
 
 def test_corrupt_unreadable_and_wrong_types_preserved_disabled(tmp_path):
   base = json.loads(encode(Preferences(True, decode_annotation(json.dumps(ANNOTATION)))))
-  for changed in ({"version": True}, {"enabled": 1}, {"confidence": 0.79}, {"smoothSeconds": 0.51},
+  for changed in ({"version": True}, {"enabled": 1}, {"confidence": 0.19}, {"smoothSeconds": 0.51},
                   {"annotation": {**ANNOTATION, "version": 2}}, {"unexpected": 1}):
     raw = json.dumps({**base, **changed}).encode()
     path = tmp_path / "VASMPreferences"

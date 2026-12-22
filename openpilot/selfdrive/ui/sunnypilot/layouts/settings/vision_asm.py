@@ -103,7 +103,7 @@ class VisionASMSetup(Widget):
     elif index == 5:
       self.draft.enabled = not self.draft.enabled
     elif index == 6:
-      self.draft.confidence = 0.8 if self.draft.confidence >= 1.0 else min(1.0, round(self.draft.confidence + 0.05, 2))
+      self.draft.confidence = 0.2 if self.draft.confidence >= 1.0 else min(1.0, round(self.draft.confidence + 0.05, 2))
     elif index == 7:
       self.draft.confirmation = 0.05 if self.draft.confirmation >= 0.5 else min(0.5, round(self.draft.confirmation + 0.05, 2))
     elif index == 8:

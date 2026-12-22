@@ -61,7 +61,7 @@ def decode(raw: bytes) -> Preferences | None:
       return None
     confidence, smooth = data["confidence"], data["smoothSeconds"]
     if type(confidence) not in (int, float) or type(smooth) not in (int, float) or not math.isfinite(confidence) or \
-       not math.isfinite(smooth) or not 0.8 <= confidence <= 1.0 or not 0.01 <= smooth <= 0.5:
+       not math.isfinite(smooth) or not 0.2 <= confidence <= 1.0 or not 0.01 <= smooth <= 0.5:
       return None
     if data["version"] == 1:
       confidence, smooth = Preferences().confidence, Preferences().smooth_seconds
@@ -80,7 +80,7 @@ def encode(preferences: Preferences) -> bytes:
   if type(preferences) is not Preferences or type(preferences.enabled) is not bool or \
      (preferences.enabled and preferences.annotation is None) or type(preferences.confidence) not in (int, float) or \
      type(preferences.smooth_seconds) not in (int, float) or not math.isfinite(preferences.confidence) or \
-     not math.isfinite(preferences.smooth_seconds) or not 0.8 <= preferences.confidence <= 1.0 or \
+     not math.isfinite(preferences.smooth_seconds) or not 0.2 <= preferences.confidence <= 1.0 or \
      not 0.01 <= preferences.smooth_seconds <= 0.5:
     raise ValueError("Invalid V-ASM preferences")
   annotation = json.loads(encode_annotation(preferences.annotation)) if preferences.annotation is not None else None
