@@ -4,17 +4,10 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import time
-
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.starpilot.spot_monitor.preferences import read_preferences
-from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
-from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.multilang import tr, tr_noop
-from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE
-from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, multiple_button_item_sp, button_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, multiple_button_item_sp
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
 
@@ -30,7 +23,6 @@ class VisualsLayout(Widget):
     super().__init__()
 
     self._params = Params()
-    self._vision_asm_setup = None
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=True, spacing=0)
 
@@ -39,7 +31,7 @@ class VisualsLayout(Widget):
       "BlindSpot": (
         lambda: tr("Show Blind Spot Warnings"),
         tr("Enabling this will display warnings when a vehicle is detected in your " +
-           "blind spot by supported vehicle BSM (amber) or configured Vision-ASM (blue)."),
+           "blind spot by supported vehicle BSM (amber icon) or configured Vision-ASM (blue halo)."),
         None,
       ),
       "TorqueBar": (
@@ -102,18 +94,6 @@ class VisualsLayout(Widget):
         None,
       ),
     }
-    self._vasm_owner = VASMOwner(self._params, lambda: ui_state.is_offroad())
-    self._vasm_row = None
-    self._vasm_refresh_s = 0.0
-    self._vasm_toggle = toggle_item_sp(
-      title=lambda: tr("Visual Adjacent-Spot Warnings (V-ASM)"),
-      description=tr("Warn when a vehicle is seen in an adjacent lane by the cabin camera model. Requires camera regions " +
-                     "to be configured in saved V-ASM settings. Can only be changed while parked."),
-      initial_state=False,
-      callback=self._on_vasm_toggled,
-      enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
-    )
-
     self._toggles = {}
     for param, (title, desc, callback) in self._toggle_defs.items():
       toggle = toggle_item_sp(
@@ -142,44 +122,13 @@ class VisualsLayout(Widget):
     )
 
     items = list(self._toggles.values()) + [
-      self._vasm_toggle,
       self._chevron_info,
       self._dev_ui_info,
     ]
-    if COMMA_HARDWARE and HARDWARE.get_device_type() == "tizi":
-      setup = button_item_sp(
-        title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
-        description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
-                               "Display only; does not change lane-change assistance."),
-        callback=self._open_vision_asm, enabled=ui_state.is_offroad)
-      items.insert(items.index(self._vasm_toggle) + 1, setup)
     return items
-
-  def _open_vision_asm(self):
-    if not ui_state.is_offroad():
-      return
-    if self._vision_asm_setup is None:
-      from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vision_asm import VisionASMSetup
-      self._vision_asm_setup = VisionASMSetup()
-    gui_app.push_widget(self._vision_asm_setup)
-
-  def _on_vasm_toggled(self, enabled: bool) -> None:
-    saved = read_preferences(self._params)
-    self._vasm_owner.apply(FeatureSettingsRequest(key=VASM_ENABLED, expected=saved.raw,
-                                                  value="On" if enabled else "Off", confirmation=True))
-    self._vasm_refresh_s = 0.0
-
-  def _refresh_vasm(self) -> None:
-    now = time.monotonic()
-    if now - self._vasm_refresh_s < 1.0:
-      return
-    self._vasm_refresh_s = now
-    self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
-    self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
 
   def _update_state(self):
     super()._update_state()
-    self._refresh_vasm()
 
     for param in self._toggle_defs:
       self._toggles[param].action_item.set_state(self._params.get_bool(param))

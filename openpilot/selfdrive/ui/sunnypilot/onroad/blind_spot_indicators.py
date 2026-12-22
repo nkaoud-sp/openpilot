@@ -15,7 +15,6 @@ CAR_COLOR = rl.Color(255, 176, 0, 255)
 VASM_COLOR = rl.Color(60, 150, 255, 255)
 VASM_BUFFER_ALPHA = 0.3  # Solid blue halo behind the icon, so V-ASM shows whatever the icon's own colors are.
 BUFFER_PAD = 14
-WHITE = rl.Color(255, 255, 255, 255)
 
 
 class BlindSpotIndicators:
@@ -59,6 +58,5 @@ class BlindSpotIndicators:
       halo = rl.Rectangle(x - BUFFER_PAD, y - BUFFER_PAD, texture.width + 2 * BUFFER_PAD, texture.height + 2 * BUFFER_PAD)
       rl.draw_rectangle_rounded(halo, 0.3, 8, rl.Color(VASM_COLOR.r, VASM_COLOR.g, VASM_COLOR.b,
                                                       int(255 * VASM_BUFFER_ALPHA * vasm.x)))
-    # The car's amber icon; a V-ASM-only warning shows the same icon in white on the halo.
+    # The car's amber icon only. V-ASM is the blue halo alone, with no icon.
     self._draw(texture, x, y, car, CAR_COLOR)
-    self._draw(texture, x, y, vasm, WHITE)

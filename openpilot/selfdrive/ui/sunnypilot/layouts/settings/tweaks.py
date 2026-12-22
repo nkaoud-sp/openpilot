@@ -5,15 +5,20 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 from enum import IntEnum
+import time
 
+from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.auto_lock_settings import AutoLockSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynamic_follow_settings import DynamicFollowSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.starpilot.spot_monitor.preferences import read_preferences
+from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
+from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import simple_button_item_sp, toggle_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp, simple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -32,6 +37,7 @@ class TweaksLayout(Widget):
     super().__init__()
 
     self._current_panel = PanelType.TWEAKS
+    self._vision_asm_setup = None
     self._dynamic_follow_layout = DynamicFollowSettingsLayout(lambda: self._set_current_panel(PanelType.TWEAKS))
     self._launch_layout = LaunchAssistSettingsLayout(lambda: self._set_current_panel(PanelType.TWEAKS))
     self._park_layout = ParkAssistSettingsLayout(lambda: self._set_current_panel(PanelType.TWEAKS))
@@ -103,13 +109,30 @@ class TweaksLayout(Widget):
       callback=self._on_use_c4_ui,
       enabled=lambda: not ui_state.engaged,
     )
+    self._vasm_owner = VASMOwner(ui_state.params, lambda: ui_state.is_offroad())
+    self._vasm_row = None
+    self._vasm_refresh_s = 0.0
+    self._vasm_toggle = toggle_item_sp(
+      title=lambda: tr("Visual Adjacent-Spot Warnings (V-ASM)"),
+      description=lambda: tr("Warn when a vehicle is seen in an adjacent lane by the cabin camera model. Requires camera regions " +
+                            "to be configured in saved V-ASM settings. Can only be changed while parked."),
+      initial_state=False,
+      callback=self._on_vasm_toggled,
+      enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
+    )
+    self._vasm_setup_button = button_item_sp(
+      title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
+      description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
+                            "Display only; does not change lane-change assistance."),
+      callback=self._open_vision_asm, enabled=ui_state.is_offroad,
+    )
     self._auto_lock_button = simple_button_item_sp(
       button_text=lambda: tr("Auto Door Lock"),
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.AUTO_LOCK),
     )
 
-    self._scroller = Scroller([
+    items = [
       self._dynamic_follow,
       self._dynamic_follow_button,
       self._launch_assist,
@@ -119,9 +142,13 @@ class TweaksLayout(Widget):
       self._radar_only_lead,
       self._reverse_cruise,
       self._hide_lead_chevron,
+      self._vasm_toggle,
       self._use_c4_ui,
       self._auto_lock_button,
-    ], line_separator=True, spacing=0)
+    ]
+    if COMMA_HARDWARE and HARDWARE.get_device_type() == "tizi":
+      items.insert(items.index(self._vasm_toggle) + 1, self._vasm_setup_button)
+    self._scroller = Scroller(items, line_separator=True, spacing=0)
 
   def _render(self, rect):
     if self._current_panel == PanelType.DYNAMIC_FOLLOW:
@@ -150,6 +177,28 @@ class TweaksLayout(Widget):
     elif panel == PanelType.AUTO_LOCK:
       self._auto_lock_layout.show_event()
 
+  def _open_vision_asm(self):
+    if not ui_state.is_offroad():
+      return
+    if self._vision_asm_setup is None:
+      from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vision_asm import VisionASMSetup
+      self._vision_asm_setup = VisionASMSetup()
+    gui_app.push_widget(self._vision_asm_setup)
+
+  def _on_vasm_toggled(self, enabled: bool) -> None:
+    saved = read_preferences(ui_state.params)
+    self._vasm_owner.apply(FeatureSettingsRequest(key=VASM_ENABLED, expected=saved.raw,
+                                                  value="On" if enabled else "Off", confirmation=True))
+    self._vasm_refresh_s = 0.0
+
+  def _refresh_vasm(self) -> None:
+    now = time.monotonic()
+    if now - self._vasm_refresh_s < 1.0:
+      return
+    self._vasm_refresh_s = now
+    self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
+    self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
+
   @staticmethod
   def _on_use_c4_ui(state: bool):
     def _reboot(result):
@@ -167,6 +216,7 @@ class TweaksLayout(Widget):
 
   def _update_state(self):
     super()._update_state()
+    self._refresh_vasm()
     self._dynamic_follow_button.action_item.set_enabled(self._dynamic_follow.action_item.get_state())
     self._launch_assist_button.action_item.set_enabled(self._launch_assist.action_item.get_state())
     self._park_assist_button.action_item.set_enabled(self._park_assist.action_item.get_state())
