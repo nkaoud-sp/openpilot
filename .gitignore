@@ -105,3 +105,7 @@ SKILL.md
 !.idea/customTargets.xml
 !.idea/tools/*
 !.run/*
+
+# V-ASM vendored runtime libraries (vendor SNPE/Hexagon and native prep), not build outputs.
+!starpilot/assets/vision_models/vasm/*.so
+!openpilot/starpilot/spot_monitor/libvasm_prep.so
