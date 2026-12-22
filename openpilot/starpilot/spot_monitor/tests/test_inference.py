@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from openpilot.starpilot.spot_monitor import inference
+from openpilot.starpilot.spot_monitor import inference, raster
 from openpilot.starpilot.spot_monitor.policy import decode_annotation, polygon_pixels
 
 
@@ -57,7 +57,8 @@ def test_nv12_roi_matches_full_frame_training_preprocessing(side, width, height)
   points = np.asarray(polygon_pixels(regions, side, width, height), dtype=np.int32)
   x, y, w, h = cv2.boundingRect(points)
   mask = np.zeros((h, w), dtype=np.uint8)
-  cv2.fillPoly(mask, [points - (x, y)], 255)
+  # The polygon mask is measured against cv2.fillPoly in test_raster.py; here it isolates the rest of the pipeline.
+  raster.fill_polygon(mask, points - (x, y))
   crop = cv2.bitwise_and(rgb[y:y+h, x:x+w], rgb[y:y+h, x:x+w], mask=mask)
   if side == 'left':
     crop = cv2.flip(crop, 1)

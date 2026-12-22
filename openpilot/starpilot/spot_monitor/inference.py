@@ -15,6 +15,7 @@ import numpy as np
 from openpilot.starpilot.spot_monitor.dsp import ASSETS, NORMALIZE, DSPWorker
 from openpilot.starpilot.spot_monitor.dsp import MEAN as MEAN, STD as STD  # re-exported: the training normalization
 from openpilot.starpilot.spot_monitor.policy import Annotation, crop_for_side, polygon_pixels
+from openpilot.starpilot.spot_monitor.raster import fill_polygon, normalize
 
 
 MODEL_SIZE_BYTES = 3_113_721
@@ -68,7 +69,7 @@ def _geometry(annotation: Annotation, side: str, width: int, height: int, cv2_mo
   if left < crop.x or top < crop.y or right > crop.x + crop.width or bottom > crop.y + crop.height:
     raise ValueError('Invalid VASM RGB crop')
   mask = np.zeros((h, w), dtype=np.uint8)
-  cv2_module.fillPoly(mask, [points - (left, top)], 255)
+  fill_polygon(mask, points - (left, top))
   mask.flags.writeable = False
   scale = min(192 / w, 128 / h)
   nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
@@ -157,7 +158,7 @@ def prepare_crop(nv12: np.ndarray, *, width: int, height: int, annotation: Annot
   image = prepare_image(nv12, width=width, height=height, annotation=annotation, side=side, cv2_module=cv2_module)
   if out is None:
     out = np.empty((128, 192, 3), dtype=np.float32)
-  return cv2_module.LUT(image, NORMALIZE, dst=out)
+  return normalize(image, NORMALIZE, out)
 
 
 def prepare_image(nv12: np.ndarray, *, width: int, height: int, annotation: Annotation, side: str, cv2_module,
@@ -185,6 +186,8 @@ def prepare_image(nv12: np.ndarray, *, width: int, height: int, annotation: Anno
               ysrc.ctypes.data, ydst.ctypes.data, yw.ctypes.data, len(ysrc), nh, image.ctypes.data, image.strides[0], ox, oy):
       raise ValueError('VASM image preparation failed')
     return image
+  if cv2_module is None:
+    raise ValueError('This crop geometry needs OpenCV; the native preprocessing is unavailable')
   rgb = cv2_module.cvtColor(nv12, cv2_module.COLOR_YUV2RGB_NV12)[geometry.rows, geometry.columns]
   rgb = cv2_module.bitwise_and(rgb, rgb, mask=geometry.mask)
   if side == 'left':
@@ -212,9 +215,13 @@ class VASMInference:
     try:
       raw = _verified_model_bytes(self.model_path)
       if self.cv2 is None:
-        import cv2
-        self.cv2 = cv2
-      self.cv2.setNumThreads(1)
+        try:
+          import cv2
+          self.cv2 = cv2
+        except ImportError:
+          self.cv2 = None  # Optional: only the rare fallback geometry needs it.
+      if self.cv2 is not None:
+        self.cv2.setNumThreads(1)
       self.net = self.worker_factory(raw)
       self.loaded_sha256 = MODEL_SHA256
       self.last_error = ''
