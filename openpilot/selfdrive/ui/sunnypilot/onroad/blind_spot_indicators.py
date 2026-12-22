@@ -14,6 +14,9 @@ from openpilot.common.filter_simple import FirstOrderFilter
 # Car BSM is amber; V-ASM camera warnings are blue so the source is obvious.
 CAR_COLOR = rl.Color(255, 176, 0, 255)
 VASM_COLOR = rl.Color(60, 150, 255, 255)
+VASM_BUFFER_ALPHA = 0.3  # Solid blue halo behind the icon, so V-ASM shows whatever the icon's own colors are.
+BUFFER_PAD = 14
+WHITE = rl.Color(255, 255, 255, 255)
 
 
 class BlindSpotIndicators:
@@ -52,6 +55,14 @@ class BlindSpotIndicators:
     right_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - self._txt_blind_spot_right.width)
 
     self._draw(self._txt_blind_spot_left, left_x, y, self._car_left_filter, CAR_COLOR)
-    self._draw(self._txt_blind_spot_left, left_x, y, self._vasm_left_filter, VASM_COLOR)
+    self._draw_vasm(self._txt_blind_spot_left, left_x, y, self._vasm_left_filter)
     self._draw(self._txt_blind_spot_right, right_x, y, self._car_right_filter, CAR_COLOR)
-    self._draw(self._txt_blind_spot_right, right_x, y, self._vasm_right_filter, VASM_COLOR)
+    self._draw_vasm(self._txt_blind_spot_right, right_x, y, self._vasm_right_filter)
+
+  def _draw_vasm(self, texture: rl.Texture, x: int, y: int, filter_: FirstOrderFilter) -> None:
+    if filter_.x <= 0.01:
+      return
+    halo = rl.Rectangle(x - BUFFER_PAD, y - BUFFER_PAD, texture.width + 2 * BUFFER_PAD, texture.height + 2 * BUFFER_PAD)
+    rl.draw_rectangle_rounded(halo, 0.3, 8, rl.Color(VASM_COLOR.r, VASM_COLOR.g, VASM_COLOR.b,
+                                                    int(255 * VASM_BUFFER_ALPHA * filter_.x)))
+    self._draw(texture, x, y, filter_, WHITE)
