@@ -419,11 +419,11 @@ class VASMRuntime:
       scores = self.model.infer_crops(crops, width=width, height=height, annotation=annotation)
       inference_duration_ns = self.mono_clock() - inference_started_ns
       if scores is None:
-        self._diagnostic(self.mono_clock(), "stale", "inference", detail=self.model.last_error, side=side)
+        error = self.model.last_error
         self.model.close()
         self.model = None
         self.last_model_attempt_ns = self.mono_clock()
-        self._reset("stale", now_ns)
+        self._reset("stale", now_ns, reason="inference", detail=error, side=side)
         return None
       self.messages.update(0)
       saved_current = self._settings_current()
