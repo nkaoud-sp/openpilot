@@ -1,13 +1,6 @@
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.sunnypilot.vasm_state import CAR_BSM, VISION_ASM, _Adapter, indicator_source
-
-
-def test_car_bsm_wins_so_a_white_icon_always_means_the_car_sensor():
-  assert indicator_source(True, True) == CAR_BSM
-  assert indicator_source(True, False) == CAR_BSM
-  assert indicator_source(False, True) == VISION_ASM
-  assert indicator_source(False, False) is None
+from openpilot.selfdrive.ui.sunnypilot.vasm_state import _Adapter
 
 
 class _SubMaster:

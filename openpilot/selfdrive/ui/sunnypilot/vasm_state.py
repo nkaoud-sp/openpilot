@@ -6,19 +6,6 @@ from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 
 REFRESH_NS = 1_000_000_000
-CAR_BSM = "car"
-VISION_ASM = "vasm"
-
-
-def indicator_source(car_blindspot: bool, vasm_warning: bool) -> str | None:
-  """Which warning source drives a side's indicator: the car's BSM wins, so its white icon is never mislabeled."""
-  if car_blindspot:
-    return CAR_BSM
-  if vasm_warning:
-    return VISION_ASM
-  return None
-
-
 class VASMState:
   def __init__(self):
     self._reader = ObservationReader()

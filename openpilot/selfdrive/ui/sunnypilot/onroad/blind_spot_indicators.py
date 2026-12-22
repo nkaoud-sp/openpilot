@@ -7,7 +7,6 @@ See the LICENSE.md file in the root directory for more details.
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.sunnypilot.vasm_state import CAR_BSM, VISION_ASM, indicator_source
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.filter_simple import FirstOrderFilter
 
@@ -30,14 +29,12 @@ class BlindSpotIndicators:
     self._vasm_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
 
   def update(self) -> None:
+    # Independent indications: the car's BSM is the icon, V-ASM is the blue halo. Both can show at once.
     CS = ui_state.sm['carState']
-    left = indicator_source(CS.leftBlindspot, ui_state.vision_asm_left)
-    right = indicator_source(CS.rightBlindspot, ui_state.vision_asm_right)
-
-    self._car_left_filter.update(1.0 if left == CAR_BSM else 0.0)
-    self._vasm_left_filter.update(1.0 if left == VISION_ASM else 0.0)
-    self._car_right_filter.update(1.0 if right == CAR_BSM else 0.0)
-    self._vasm_right_filter.update(1.0 if right == VISION_ASM else 0.0)
+    self._car_left_filter.update(1.0 if CS.leftBlindspot else 0.0)
+    self._car_right_filter.update(1.0 if CS.rightBlindspot else 0.0)
+    self._vasm_left_filter.update(1.0 if ui_state.vision_asm_left else 0.0)
+    self._vasm_right_filter.update(1.0 if ui_state.vision_asm_right else 0.0)
 
   def _draw(self, texture: rl.Texture, x: int, y: int, filter_: FirstOrderFilter, color: rl.Color) -> None:
     if filter_.x > 0.01:
@@ -54,15 +51,14 @@ class BlindSpotIndicators:
     left_x = int(rect.x + BLIND_SPOT_MARGIN_X)
     right_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - self._txt_blind_spot_right.width)
 
-    self._draw(self._txt_blind_spot_left, left_x, y, self._car_left_filter, CAR_COLOR)
-    self._draw_vasm(self._txt_blind_spot_left, left_x, y, self._vasm_left_filter)
-    self._draw(self._txt_blind_spot_right, right_x, y, self._car_right_filter, CAR_COLOR)
-    self._draw_vasm(self._txt_blind_spot_right, right_x, y, self._vasm_right_filter)
+    self._draw_side(self._txt_blind_spot_left, left_x, y, self._car_left_filter, self._vasm_left_filter)
+    self._draw_side(self._txt_blind_spot_right, right_x, y, self._car_right_filter, self._vasm_right_filter)
 
-  def _draw_vasm(self, texture: rl.Texture, x: int, y: int, filter_: FirstOrderFilter) -> None:
-    if filter_.x <= 0.01:
-      return
-    halo = rl.Rectangle(x - BUFFER_PAD, y - BUFFER_PAD, texture.width + 2 * BUFFER_PAD, texture.height + 2 * BUFFER_PAD)
-    rl.draw_rectangle_rounded(halo, 0.3, 8, rl.Color(VASM_COLOR.r, VASM_COLOR.g, VASM_COLOR.b,
-                                                    int(255 * VASM_BUFFER_ALPHA * filter_.x)))
-    self._draw(texture, x, y, filter_, WHITE)
+  def _draw_side(self, texture: rl.Texture, x: int, y: int, car: FirstOrderFilter, vasm: FirstOrderFilter) -> None:
+    if vasm.x > 0.01:
+      halo = rl.Rectangle(x - BUFFER_PAD, y - BUFFER_PAD, texture.width + 2 * BUFFER_PAD, texture.height + 2 * BUFFER_PAD)
+      rl.draw_rectangle_rounded(halo, 0.3, 8, rl.Color(VASM_COLOR.r, VASM_COLOR.g, VASM_COLOR.b,
+                                                      int(255 * VASM_BUFFER_ALPHA * vasm.x)))
+    # The car's amber icon; a V-ASM-only warning shows the same icon in white on the halo.
+    self._draw(texture, x, y, car, CAR_COLOR)
+    self._draw(texture, x, y, vasm, WHITE)
