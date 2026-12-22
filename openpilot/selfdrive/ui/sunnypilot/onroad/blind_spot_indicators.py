@@ -23,8 +23,8 @@ class BlindSpotIndicators:
     sm = ui_state.sm
     CS = sm['carState']
 
-    self._blind_spot_left_alpha_filter.update(1.0 if CS.leftBlindspot else 0.0)
-    self._blind_spot_right_alpha_filter.update(1.0 if CS.rightBlindspot else 0.0)
+    self._blind_spot_left_alpha_filter.update(1.0 if CS.leftBlindspot or ui_state.vision_asm_left else 0.0)
+    self._blind_spot_right_alpha_filter.update(1.0 if CS.rightBlindspot or ui_state.vision_asm_right else 0.0)
 
   def render(self, rect: rl.Rectangle) -> None:
     if not ui_state.blindspot:
