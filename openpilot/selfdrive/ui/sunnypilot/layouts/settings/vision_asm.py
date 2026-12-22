@@ -6,6 +6,7 @@ from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.actions import save
 from openpilot.starpilot.spot_monitor.editor import AnnotationDraft
+from openpilot.starpilot.spot_monitor.default_regions import default_preferences, setup_preferences
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.system.ui.lib.application import gui_app, TextAlignment
 from openpilot.system.ui.widgets import Widget
@@ -17,7 +18,7 @@ class VisionASMSetup(Widget):
     super().__init__()
     self.camera = CameraView("camerad", VisionStreamType.VISION_STREAM_CABIN)
     self.saved = read_preferences(ui_state.params)
-    self.draft = AnnotationDraft(self.saved.preferences)
+    self.draft = AnnotationDraft(setup_preferences(self.saved))
     self.side = "left"
     self.message = "Tap around the visible side window (3-32 points). Left/right refer to this mirrored preview."
     self.camera_rect = rl.Rectangle(0, 0, 0, 0)
@@ -31,7 +32,7 @@ class VisionASMSetup(Widget):
 
   def show_event(self):
     self.saved = read_preferences(ui_state.params)
-    self.draft = AnnotationDraft(self.saved.preferences)
+    self.draft = AnnotationDraft(setup_preferences(self.saved))
     self.previous_driver_view = ui_state.params.get_bool("IsDriverViewEnabled")
     self.message = "Tap around the visible side window (3-32 points). Left/right refer to this mirrored preview."
     if ui_state.is_offroad():
@@ -67,11 +68,11 @@ class VisionASMSetup(Widget):
       gui_label(self.camera_rect, "Waiting for cabin camera", font_size=40, alignment=TextAlignment.CENTER)
     labels = [f"{'* ' if self.side == 'left' else ''}Left window", f"{'* ' if self.side == 'right' else ''}Right window",
               "Undo", "Clear side", "Clear both", f"Enabled: {'On' if self.draft.enabled else 'Off'}",
-              f"Confidence: {self.draft.confidence:.2f}", f"Confirm: {self.draft.confirmation:.2f}s", "Save", "Close"]
+              f"Confidence: {self.draft.confidence:.2f}", f"Confirm: {self.draft.confirmation:.2f}s", "Save", "Close", "Load preset"]
     self.buttons = []
     for i, label in enumerate(labels):
-      button = rl.Rectangle(rect.x + (i % 5) * rect.width / 5 + 4, rect.y + rect.height - 170 + (i // 5) * 85,
-                            rect.width / 5 - 8, 75)
+      button = rl.Rectangle(rect.x + (i % 6) * rect.width / 6 + 4, rect.y + rect.height - 170 + (i // 6) * 85,
+                            rect.width / 6 - 8, 75)
       self.buttons.append(button)
       rl.draw_rectangle_rounded(button, 0.15, 8, rl.DARKGRAY)
       gui_label(button, label, font_size=28, alignment=TextAlignment.CENTER)
@@ -122,3 +123,6 @@ class VisionASMSetup(Widget):
         self.message = str(error)
     elif index == 9:
       gui_app.pop_widget()
+    elif index == 10:
+      self.draft = AnnotationDraft(default_preferences())
+      self.message = "Vehicle preset loaded, disabled. Check both outlines on the live image, then enable and Save."

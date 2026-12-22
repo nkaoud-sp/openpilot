@@ -19,6 +19,16 @@ the outline. Crossed polygons and incomplete outlines cannot be saved.
 Camera sides are converted to display sides explicitly; the preview's left
 window supplies the left warning.
 
+First-time setup now starts with editable window outlines traced from the owner's
+raw 1928×1208 `driver.jpg`. Camera-left covers the garage-wall window and
+camera-right covers the white-car window. The mirrored editor reverses these
+display positions automatically. The photograph itself is not committed.
+These outlines are specific to that vehicle and mount: inspect them on the live
+preview before enabling and saving. Existing saved or cleared regions are never
+replaced, and opening setup does not save settings or start inference.
+Use **Load preset** to load these regions into an existing setup draft. This
+resets the draft to disabled and does not change saved settings until **Save**.
+
 Set **Enabled: On**, then **Save**. Enable **Show Blind Spot Warnings** in Visuals
 to show warnings. **Close** discards unsaved changes. Confidence defaults to
 0.85 and confirmation to 0.30 seconds; their buttons cycle the allowed settings.
@@ -51,7 +61,7 @@ the draft and removes its regions when saved.
 
 ## Validation boundaries
 
-Local validation: **83 tests passed** on Linux using this branch's checked-out
+Local validation: **87 tests passed** on Linux using this branch's checked-out
 opendbc and locally compiled msgq and parameter bindings. The setup screen imports
 with the pinned Raylib package, and its preview lifecycle and save guards are
 tested. The native image-preparation implementation is compiled and compared

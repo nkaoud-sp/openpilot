@@ -50,3 +50,15 @@ def test_save_is_rejected_if_vehicle_started(setup):
   assert read_preferences(params).raw is None
   assert "Park" in editor.message
   editor.hide_event()
+
+
+def test_loading_preset_changes_only_unsaved_draft(setup):
+  editor, params = setup
+  editor.show_event()
+  editor._action(4)
+  assert not any(editor.draft.points.values())
+  editor._action(10)
+  assert all(editor.draft.points.values())
+  assert not editor.draft.enabled
+  assert read_preferences(params).raw is None
+  editor.hide_event()
