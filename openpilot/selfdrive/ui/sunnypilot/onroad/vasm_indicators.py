@@ -80,8 +80,8 @@ class VASMIndicators:
     messages = "yes" if sm.alive['spotMonitorState'] else "no"
     valid = "yes" if sm.valid['spotMonitorState'] else "no"
     sequence = sm['spotMonitorState'].observation.sequence
-    self._status_line = (f"V-ASM setting {self._prefs_state} | process {self._process_state()} | "
-                         f"messages {messages} valid {valid} seq {sequence}")
+    process = self._process_state()
+    self._status_line = f"V-ASM setting {self._prefs_state} | process {process} | messages {messages} valid {valid} seq {sequence}"
 
     left = bool(self._warning and self._warning.display_left.warning)
     right = bool(self._warning and self._warning.display_right.warning)
