@@ -25,6 +25,7 @@ from openpilot.starpilot.drive_state.forward import vision_drive_ready
 
 
 TICK_SECONDS = 0.05
+HEARTBEAT_NS = 1_000_000_000
 SETTINGS_REFRESH_NS = 2_000_000_000
 SOURCE_TTL_NS = 500_000_000
 RESUME_SKEW_NS = 5_000_000
@@ -68,6 +69,7 @@ class Observation:
   right_eof_boot_ns: int
   left_source_mono_ns: int
   right_source_mono_ns: int
+  runtime_state: str = ""
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,7 @@ def publish_observation(pm: Any, observation: Observation) -> None:
   wire.producerSessionId = observation.session
   wire.sequence = observation.sequence
   wire.modelSha256 = observation.model_sha256
+  wire.runtimeState = observation.runtime_state
   wire.settingsFingerprint = observation.settings_fingerprint
   wire.observedMonoTime = observation.observed_mono_ns
   wire.observedBootTime = observation.observed_boot_ns
@@ -229,6 +232,8 @@ class VASMRuntime:
     self.side_frame_id = {"left": 0, "right": 0}
     self.side_eof_boot_ns = {"left": 0, "right": 0}
     self.status = "disabled"
+    self.runtime_state = "disabled: starting"
+    self._last_emit_ns = 0
     self.last_diagnostic_ns: int | None = None
 
   def _diagnostic(self, now_ns: int, status: str, reason: str, **details) -> bool:
@@ -243,6 +248,7 @@ class VASMRuntime:
     return True
 
   def _reset(self, status: str, now_ns: int, *, reason: str = "", **details) -> None:
+    self.runtime_state = f"{status}: {reason}" if reason else status
     if reason:
       self._diagnostic(now_ns, status, reason, **details)
     changed = status != self.status or self.last_frame_id >= 0
@@ -268,7 +274,19 @@ class VASMRuntime:
     self.side_eof_boot_ns = {"left": 0, "right": 0}
     self.status = status
     if changed:
-      self.emit(self._observation(status, now_ns, 0, 0, 0, ""))
+      self._send(self._observation(status, now_ns, 0, 0, 0, ""))
+
+  def _send(self, observation: Observation) -> None:
+    self.emit(observation)
+    self._last_emit_ns = observation.observed_mono_ns
+
+  def heartbeat(self) -> None:
+    """Publish the current state at least once a second, so the screen can show why nothing is detected."""
+    now_ns = self.mono_clock()
+    if now_ns - self._last_emit_ns >= HEARTBEAT_NS:
+      status = "running" if self.status == "valid" else self.status
+      self.sequence += 1  # Heartbeats advance the sequence so the reader never ignores them as replays.
+      self._send(self._observation(status, now_ns, 0, 0, 0, ""))
 
   def _observation(self, status: str, now_ns: int, boot_ns: int, eof_boot_ns: int, frame_id: int, side: str,
                    state: WarningState | None = None) -> Observation:
@@ -280,7 +298,7 @@ class VASMRuntime:
                        float(state.display_right_confidence) if state else 0.0,
                        self.side_frame_id["left"], self.side_frame_id["right"],
                        self.side_eof_boot_ns["left"], self.side_eof_boot_ns["right"],
-                       self.last_side_mono_ns["left"], self.last_side_mono_ns["right"])
+                       self.last_side_mono_ns["left"], self.last_side_mono_ns["right"], self.runtime_state)
 
   def _fresh_authority(self, now_ns: int) -> bool:
     return vision_drive_ready(self.messages, now_ns)
@@ -423,7 +441,8 @@ class VASMRuntime:
                          inference_ms=(after[0] - pair[0]) / 1e6)
         self.status = "stale"
         self.sequence += 1
-        self.emit(self._observation("stale", after[0], after[1], eof_boot_ns, frame_id, side))
+        self.runtime_state = "stale: camera expired after inference"
+        self._send(self._observation("stale", after[0], after[1], eof_boot_ns, frame_id, side))
         return None
       if self.policy.threshold != self.saved.preferences.confidence or \
          self.policy.smooth_seconds != self.saved.preferences.smooth_seconds:
@@ -440,9 +459,10 @@ class VASMRuntime:
         self.side_frame_id[camera_side], self.side_eof_boot_ns[camera_side] = frame_id, eof_boot_ns
       state = self.policy.state(source_mono_ns / 1e9)
       self.status = "valid"
+      self.runtime_state = "valid"
       self.sequence += 1
       observation = self._observation("valid", after[0], after[1], eof_boot_ns, frame_id, side, state)
-      self.emit(observation)
+      self._send(observation)
       results_per_s = ((self.sequence - self._health_sequence) / ((after[0] - self._health_ns) / 1e9)
                        if self._health_ns and after[0] > self._health_ns else None)
       if self._diagnostic(after[0], "valid", "inference_ok", frame_id=frame_id, results_per_s=results_per_s,
@@ -488,6 +508,7 @@ def main() -> None:
     while not stop.is_set():
       started = time.monotonic()
       runtime.tick()
+      runtime.heartbeat()
       wait = FRAME_RETRY_SECONDS if runtime.waiting_for_frame else TICK_SECONDS - (time.monotonic() - started)
       stop.wait(max(0.0, wait))
   finally:

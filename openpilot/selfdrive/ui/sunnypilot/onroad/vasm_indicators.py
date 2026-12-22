@@ -19,6 +19,7 @@ LABEL_SIZE = 36
 LABEL_GAP = 4
 STATUS_SIZE = 26
 STATUS_Y_OFFSET = 420
+STATUS_LINE_GAP = 40
 REFRESH_NS = 1_000_000_000
 GREY = rl.Color(200, 200, 200, 170)
 BACKDROP = rl.Color(0, 0, 0, 190)
@@ -36,7 +37,7 @@ class VASMIndicators:
     self._prefs_state = "not read"
     self._warning = None
     self._sides = {'left': None, 'right': None}
-    self._status_line = ""
+    self._status_lines: list[str] = []
     self._left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
     self._right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
     self._tex_left: rl.Texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128)
@@ -83,12 +84,13 @@ class VASMIndicators:
     process = self._process_state()
     if sm.seen['spotMonitorState']:
       age = time.monotonic() - sm.recv_time['spotMonitorState']
-      valid = "yes" if sm.valid['spotMonitorState'] else "no"
-      sequence = sm['spotMonitorState'].observation.sequence
-      messages = f"last {age:.0f}s ago | valid {valid} seq {sequence}"
+      observation = sm['spotMonitorState'].observation
+      messages = f"last {age:.0f}s ago"
+      runtime_line = f"runtime {observation.runtimeState} | seq {observation.sequence}"
     else:
       messages = "none received"
-    self._status_line = f"V-ASM setting {self._prefs_state} | process {process} | messages {messages}"
+      runtime_line = "runtime no messages"
+    self._status_lines = [f"V-ASM setting {self._prefs_state} | process {process} | messages {messages}", runtime_line]
 
     left = bool(self._warning and self._warning.display_left.warning)
     right = bool(self._warning and self._warning.display_right.warning)
@@ -116,7 +118,8 @@ class VASMIndicators:
     label_y = rect.y + Y_OFFSET + self._tex_left.height + LABEL_GAP
     self._draw_label('left', (rect.x + MARGIN_X, label_y))
     self._draw_label('right', (0, label_y), right_edge=rect.x + rect.width - MARGIN_X)
-    self._draw_text(self._status_line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET), WHITE)
+    for i, line in enumerate(self._status_lines):
+      self._draw_text(line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET + i * STATUS_LINE_GAP), WHITE)
 
     if self._left_filter.x > 0.01:
       pos = (int(rect.x + MARGIN_X), int(rect.y + Y_OFFSET))

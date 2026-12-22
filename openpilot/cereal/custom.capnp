@@ -517,6 +517,8 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
     # Display sides: left derives from camera-right, right from camera-left.
     left @10 :Side;
     right @11 :Side;
+    # Runtime status and reason, sent even when no detection has run.
+    runtimeState @12 :Text;
 
     struct Side {
       status @0 :Status;

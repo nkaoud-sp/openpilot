@@ -580,3 +580,23 @@ def test_waiting_for_a_frame_clears_on_the_next_tick_and_only_a_silent_camera_is
   messages.refresh()
   runtime.tick()  # disabled: an early return still clears the wait, so the loop goes back to its 50 ms tick
   assert not runtime.waiting_for_frame
+
+
+def test_heartbeat_reports_state_once_a_second_without_detections():
+  clock = [5_000_000_000]
+  events = []
+  runtime = VASMRuntime(Mock(spec=Params), None, Client, events.append, mono_clock=lambda: clock[0])
+  runtime._reset("unavailable", clock[0], reason="vehicle_or_device_state", gear="park")
+  assert len(events) == 1 and events[0].runtime_state == "unavailable: vehicle_or_device_state"
+  runtime.heartbeat()  # Same instant as the state change, so nothing new yet.
+  assert len(events) == 1
+  clock[0] += 1_000_000_000
+  runtime.heartbeat()
+  assert len(events) == 2 and events[1].status == "unavailable" and events[1].sequence == 1
+  clock[0] += 500_000_000
+  runtime.heartbeat()
+  assert len(events) == 2  # Not yet a second since the last publish.
+  clock[0] += 600_000_000
+  runtime.heartbeat()
+  assert len(events) == 3 and events[2].sequence == 2
+  assert not events[2].display_left and not events[2].display_right
