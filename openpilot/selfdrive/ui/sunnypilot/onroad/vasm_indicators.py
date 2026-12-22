@@ -80,11 +80,15 @@ class VASMIndicators:
 
     self._sides = {'left': self._warning.display_left if self._warning else None,
                    'right': self._warning.display_right if self._warning else None}
-    messages = "yes" if sm.alive['spotMonitorState'] else "no"
-    valid = "yes" if sm.valid['spotMonitorState'] else "no"
-    sequence = sm['spotMonitorState'].observation.sequence
     process = self._process_state()
-    self._status_line = f"V-ASM setting {self._prefs_state} | process {process} | messages {messages} valid {valid} seq {sequence}"
+    if sm.seen['spotMonitorState']:
+      age = time.monotonic() - sm.recv_time['spotMonitorState']
+      valid = "yes" if sm.valid['spotMonitorState'] else "no"
+      sequence = sm['spotMonitorState'].observation.sequence
+      messages = f"last {age:.0f}s ago | valid {valid} seq {sequence}"
+    else:
+      messages = "none received"
+    self._status_line = f"V-ASM setting {self._prefs_state} | process {process} | messages {messages}"
 
     left = bool(self._warning and self._warning.display_left.warning)
     right = bool(self._warning and self._warning.display_right.warning)
