@@ -21,6 +21,9 @@ STATUS_SIZE = 26
 STATUS_Y_OFFSET = 420
 REFRESH_NS = 1_000_000_000
 GREY = rl.Color(200, 200, 200, 170)
+BACKDROP = rl.Color(0, 0, 0, 190)
+PAD_X = 8
+PAD_Y = 4
 WHITE = rl.Color(255, 255, 255, 235)
 
 
@@ -88,6 +91,11 @@ class VASMIndicators:
     self._left_filter.update(1.0 if left else 0.0)
     self._right_filter.update(1.0 if right else 0.0)
 
+  def _draw_text(self, text: str, size: int, pos: tuple[float, float], color: rl.Color) -> None:
+    width = measure_text_cached(self._font, text, size).x
+    rl.draw_rectangle(int(pos[0] - PAD_X), int(pos[1] - PAD_Y), int(width + 2 * PAD_X), int(size + 2 * PAD_Y), BACKDROP)
+    rl.draw_text_ex(self._font, text, rl.Vector2(*pos), size, 0, color)
+
   def _draw_label(self, side: str, pos: tuple[float, float], right_edge: float | None = None) -> None:
     prefix = 'L' if side == 'left' else 'R'
     state = self._sides[side]
@@ -98,14 +106,13 @@ class VASMIndicators:
       color = WHITE if state.warning else GREY
     width = measure_text_cached(self._font, text, LABEL_SIZE).x
     x = pos[0] if right_edge is None else right_edge - width
-    rl.draw_text_ex(self._font, text, rl.Vector2(x, pos[1]), LABEL_SIZE, 0, color)
+    self._draw_text(text, LABEL_SIZE, (x, pos[1]), color)
 
   def render(self, rect: rl.Rectangle) -> None:
     label_y = rect.y + Y_OFFSET + self._tex_left.height + LABEL_GAP
     self._draw_label('left', (rect.x + MARGIN_X, label_y))
     self._draw_label('right', (0, label_y), right_edge=rect.x + rect.width - MARGIN_X)
-    rl.draw_text_ex(self._font, self._status_line, rl.Vector2(rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET),
-                    STATUS_SIZE, 0, GREY)
+    self._draw_text(self._status_line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET), WHITE)
 
     if self._left_filter.x > 0.01:
       pos = (int(rect.x + MARGIN_X), int(rect.y + Y_OFFSET))
