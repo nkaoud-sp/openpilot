@@ -39,3 +39,9 @@ def test_default_regions_mask_differs_from_opencv_only_on_a_few_edge_pixels():
     fill_polygon(mask, local)
     differing = int(np.count_nonzero(mask != reference))
     assert differing <= 0.001 * reference.size, (side, differing, reference.size)
+
+
+def test_interpolation_codes_match_opencv():
+  from openpilot.starpilot.spot_monitor import inference
+  assert inference.INTER_LINEAR == cv2.INTER_LINEAR
+  assert inference.INTER_AREA == cv2.INTER_AREA

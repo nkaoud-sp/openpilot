@@ -51,6 +51,10 @@ class _Geometry:
   native: tuple | None  # _native_tables, or None where only OpenCV gives the training bytes
 
 
+# OpenCV's interpolation codes, fixed values; kept here so the device needs no cv2 import.
+INTER_LINEAR, INTER_AREA = 1, 3
+
+
 @lru_cache(maxsize=8)
 def _geometry(annotation: Annotation, side: str, width: int, height: int, cv2_module) -> _Geometry | None:
   # The polygons only change when the annotation does, so the crop, trim, mask
@@ -75,7 +79,7 @@ def _geometry(annotation: Annotation, side: str, width: int, height: int, cv2_mo
   nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
   native = _native_tables(h, w, nh, nw, side == 'left') if scale < 1 else None
   return _Geometry(crop.x, crop.y, crop.width, crop.height, slice(top - crop.y, bottom - crop.y), slice(left - crop.x, right - crop.x),
-                   mask, (nw, nh), cv2_module.INTER_AREA if scale < 1 else cv2_module.INTER_LINEAR, ((192 - nw) // 2, (128 - nh) // 2),
+                   mask, (nw, nh), INTER_AREA if scale < 1 else INTER_LINEAR, ((192 - nw) // 2, (128 - nh) // 2),
                    native)
 
 
