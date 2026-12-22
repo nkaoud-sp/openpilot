@@ -11,9 +11,9 @@ from openpilot.selfdrive.ui.sunnypilot.vasm_state import CAR_BSM, VISION_ASM, in
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.filter_simple import FirstOrderFilter
 
-# The car's own BSM stays white; V-ASM camera warnings are amber so the source is obvious.
-CAR_COLOR = rl.Color(255, 255, 255, 255)
-VASM_COLOR = rl.Color(255, 176, 0, 255)
+# Car BSM is amber; V-ASM camera warnings are blue so the source is obvious.
+CAR_COLOR = rl.Color(255, 176, 0, 255)
+VASM_COLOR = rl.Color(60, 150, 255, 255)
 
 
 class BlindSpotIndicators:

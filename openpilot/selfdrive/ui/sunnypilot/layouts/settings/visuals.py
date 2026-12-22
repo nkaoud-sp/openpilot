@@ -39,7 +39,7 @@ class VisualsLayout(Widget):
       "BlindSpot": (
         lambda: tr("Show Blind Spot Warnings"),
         tr("Enabling this will display warnings when a vehicle is detected in your " +
-           "blind spot by supported vehicle BSM (white) or configured Vision-ASM (amber)."),
+           "blind spot by supported vehicle BSM (amber) or configured Vision-ASM (blue)."),
         None,
       ),
       "TorqueBar": (
