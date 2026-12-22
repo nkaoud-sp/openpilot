@@ -249,6 +249,8 @@ class VASMRuntime:
 
   def _reset(self, status: str, now_ns: int, *, reason: str = "", **details) -> None:
     self.runtime_state = f"{status}: {reason}" if reason else status
+    if reason and details.get("detail"):
+      self.runtime_state += f" ({str(details['detail'])[:80]})"  # Shown on screen, so keep it short.
     if reason:
       self._diagnostic(now_ns, status, reason, **details)
     changed = status != self.status or self.last_frame_id >= 0
@@ -352,9 +354,9 @@ class VASMRuntime:
         self.last_model_attempt_ns = now_ns
         self.model = self.model_factory(self.model_path)
         if not self.model.load():
-          self._diagnostic(now_ns, "unavailable", "model_load", detail=self.model.last_error)
+          error = self.model.last_error
           self.model = None
-          self._reset("unavailable", now_ns)
+          self._reset("unavailable", now_ns, reason="model_load", detail=error)
           return None
         self.messages.update(0)
         if not self._fresh_authority(self.mono_clock()) or not self._settings_current():
