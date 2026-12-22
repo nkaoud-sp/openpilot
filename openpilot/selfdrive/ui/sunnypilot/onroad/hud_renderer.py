@@ -63,7 +63,7 @@ class HudRendererSP(HudRenderer):
     self.smart_cruise_control_renderer.update()
     self.long_assist_indicators_renderer.update()
     self.turn_signal_controller.update()
-    self.vasm_indicators.update()
+    self.vasm_indicators.update(ui_state.vasm)
     self.circular_alerts_renderer.update()
     self.speed_renderer.update()
 

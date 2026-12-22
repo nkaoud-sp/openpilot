@@ -7,8 +7,13 @@ See the LICENSE.md file in the root directory for more details.
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.sunnypilot.vasm_state import CAR_BSM, VISION_ASM, indicator_source
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.filter_simple import FirstOrderFilter
+
+# The car's own BSM stays white; V-ASM camera warnings are amber so the source is obvious.
+CAR_COLOR = rl.Color(255, 255, 255, 255)
+VASM_COLOR = rl.Color(255, 176, 0, 255)
 
 
 class BlindSpotIndicators:
@@ -16,15 +21,25 @@ class BlindSpotIndicators:
     self._txt_blind_spot_left: rl.Texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128)
     self._txt_blind_spot_right: rl.Texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128, flip_x=True)
 
-    self._blind_spot_left_alpha_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
-    self._blind_spot_right_alpha_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
+    self._car_left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
+    self._car_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
+    self._vasm_left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
+    self._vasm_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
 
   def update(self) -> None:
-    sm = ui_state.sm
-    CS = sm['carState']
+    CS = ui_state.sm['carState']
+    left = indicator_source(CS.leftBlindspot, ui_state.vision_asm_left)
+    right = indicator_source(CS.rightBlindspot, ui_state.vision_asm_right)
 
-    self._blind_spot_left_alpha_filter.update(1.0 if CS.leftBlindspot else 0.0)
-    self._blind_spot_right_alpha_filter.update(1.0 if CS.rightBlindspot else 0.0)
+    self._car_left_filter.update(1.0 if left == CAR_BSM else 0.0)
+    self._vasm_left_filter.update(1.0 if left == VISION_ASM else 0.0)
+    self._car_right_filter.update(1.0 if right == CAR_BSM else 0.0)
+    self._vasm_right_filter.update(1.0 if right == VISION_ASM else 0.0)
+
+  def _draw(self, texture: rl.Texture, x: int, y: int, filter_: FirstOrderFilter, color: rl.Color) -> None:
+    if filter_.x > 0.01:
+      tinted = rl.Color(color.r, color.g, color.b, int(color.a * filter_.x))
+      rl.draw_texture_ex(texture, rl.Vector2(x, y), 0.0, 1.0, tinted)
 
   def render(self, rect: rl.Rectangle) -> None:
     if not ui_state.blindspot:
@@ -32,17 +47,11 @@ class BlindSpotIndicators:
 
     BLIND_SPOT_MARGIN_X = 20  # Distance from edge of screen
     BLIND_SPOT_Y_OFFSET = 100  # Distance from top of screen
+    y = int(rect.y + BLIND_SPOT_Y_OFFSET)
+    left_x = int(rect.x + BLIND_SPOT_MARGIN_X)
+    right_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - self._txt_blind_spot_right.width)
 
-    if self._blind_spot_left_alpha_filter.x > 0.01:
-      pos_x = int(rect.x + BLIND_SPOT_MARGIN_X)
-      pos_y = int(rect.y + BLIND_SPOT_Y_OFFSET)
-      alpha = int(255 * self._blind_spot_left_alpha_filter.x)
-      color = rl.Color(255, 255, 255, alpha)
-      rl.draw_texture_ex(self._txt_blind_spot_left, rl.Vector2(pos_x, pos_y), 0.0, 1.0, color)
-
-    if self._blind_spot_right_alpha_filter.x > 0.01:
-      pos_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - self._txt_blind_spot_right.width)
-      pos_y = int(rect.y + BLIND_SPOT_Y_OFFSET)
-      alpha = int(255 * self._blind_spot_right_alpha_filter.x)
-      color = rl.Color(255, 255, 255, alpha)
-      rl.draw_texture_ex(self._txt_blind_spot_right, rl.Vector2(pos_x, pos_y), 0.0, 1.0, color)
+    self._draw(self._txt_blind_spot_left, left_x, y, self._car_left_filter, CAR_COLOR)
+    self._draw(self._txt_blind_spot_left, left_x, y, self._vasm_left_filter, VASM_COLOR)
+    self._draw(self._txt_blind_spot_right, right_x, y, self._car_right_filter, CAR_COLOR)
+    self._draw(self._txt_blind_spot_right, right_x, y, self._vasm_right_filter, VASM_COLOR)

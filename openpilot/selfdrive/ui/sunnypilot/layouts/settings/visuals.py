@@ -12,7 +12,9 @@ from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
 from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.multilang import tr, tr_noop
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, multiple_button_item_sp
+from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE
+from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, multiple_button_item_sp, button_item_sp
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
 
@@ -28,6 +30,7 @@ class VisualsLayout(Widget):
     super().__init__()
 
     self._params = Params()
+    self._vision_asm_setup = None
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=True, spacing=0)
 
@@ -36,7 +39,7 @@ class VisualsLayout(Widget):
       "BlindSpot": (
         lambda: tr("Show Blind Spot Warnings"),
         tr("Enabling this will display warnings when a vehicle is detected in your " +
-           "blind spot as long as your car has BSM supported."),
+           "blind spot by supported vehicle BSM (white) or configured Vision-ASM (amber)."),
         None,
       ),
       "TorqueBar": (
@@ -143,7 +146,22 @@ class VisualsLayout(Widget):
       self._chevron_info,
       self._dev_ui_info,
     ]
+    if COMMA_HARDWARE and HARDWARE.get_device_type() == "tizi":
+      setup = button_item_sp(
+        title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
+        description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
+                               "Display only; does not change lane-change assistance."),
+        callback=self._open_vision_asm, enabled=ui_state.is_offroad)
+      items.insert(items.index(self._vasm_toggle) + 1, setup)
     return items
+
+  def _open_vision_asm(self):
+    if not ui_state.is_offroad():
+      return
+    if self._vision_asm_setup is None:
+      from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vision_asm import VisionASMSetup
+      self._vision_asm_setup = VisionASMSetup()
+    gui_app.push_widget(self._vision_asm_setup)
 
   def _on_vasm_toggled(self, enabled: bool) -> None:
     saved = read_preferences(self._params)

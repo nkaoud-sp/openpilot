@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBri
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.selfdrive.ui.sunnypilot.vasm_state import VASMState
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
 
 OpenpilotState = log.SelfdriveState.OpenpilotState
@@ -57,6 +58,9 @@ class UIStateSP:
     self.model_runner_tinygrad: bool = False
     self.active_runner_tinygrad: bool = False
     self.blindspot: bool = False
+    self.vasm = VASMState()
+    self.vision_asm_left = False  # Camera-based adjacent warning, display-left side.
+    self.vision_asm_right = False
     self.chevron_metrics = None
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
@@ -78,6 +82,8 @@ class UIStateSP:
     self._sp_initialized: bool = False
 
   def update(self) -> None:
+    self.vasm.update(self.params, self.sm, self.started)
+    self.vision_asm_left, self.vision_asm_right = self.vasm.left, self.vasm.right
     if self.sunnylink_enabled:
       self.sunnylink_state.start()
     else:

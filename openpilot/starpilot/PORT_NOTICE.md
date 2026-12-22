@@ -23,3 +23,12 @@ Changes made for this branch:
 - `.gitignore`: re-includes the V-ASM runtime `.so` files, which the repo's `*.so` rule would otherwise exclude.
 
 Not ported: StarPilot's Galaxy web editor (`galaxy/web/js/vasm.js`), which is the only place to draw camera regions. The toggle stays unavailable until regions are configured.
+
+## Combined UI (merged from `dev-sp-opv1.0-v0.2d_v-asm`)
+
+- Setup screen (`selfdrive/ui/sunnypilot/layouts/settings/vision_asm.py`) and its entry in Visuals (comma 3X only): ported to this branch's saved-settings format. Saves go through `spot_monitor.actions.commit`, and "Load preset" uses the vehicle defaults in `default_regions.json`.
+- `spot_monitor/editor.py`: the annotation draft used by the setup screen, taken unchanged from the other branch.
+- Warnings reach the existing blind-spot indicator through `ui_state.vision_asm_left/right` (computed by `selfdrive/ui/sunnypilot/vasm_state.py`). The car's BSM shows white; V-ASM shows amber. If both fire on one side, the car's white icon wins.
+- The turn-signal flash also reacts to V-ASM warnings, as on the other branch. Its color is not changed.
+- Not taken from the other branch: its `display.py`, `clocks.py`, `lifecycle.py`, and inline `default_regions.py`. This branch keeps its own reader, its JSON default regions, and the `vasm_monitor` process.
+- The onroad overlay now draws only the confidence labels and status lines. Icons come from the blind-spot indicator.

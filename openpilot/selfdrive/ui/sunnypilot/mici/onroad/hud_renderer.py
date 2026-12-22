@@ -22,7 +22,7 @@ class HudRendererSP(HudRenderer):
   def _update_state(self) -> None:
     super()._update_state()
     self.blind_spot_indicators.update()
-    self.vasm_indicators.update()
+    self.vasm_indicators.update(ui_state.vasm)
 
     sp_engaged = ui_state.engaged
     if sp_engaged != self._sp_engaged:
