@@ -497,7 +497,43 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+struct SpotMonitorState @0xc2243c65e0340384 {
+  # Reserved legacy field retained for upstream structure parity; never populated.
+  # This port uses previously empty Event slot 137, preserving gpsLocationSP at 136.
+  desiredCurvature @0 :Float32;
+  observation @1 :Observation;
+
+  struct Observation {
+    version @0 :UInt16;
+    producerSessionId @1 :Text;
+    sequence @2 :UInt64;
+    modelSha256 @3 :Text;
+    settingsFingerprint @4 :Text;
+    observedMonoTime @5 :UInt64;
+    observedBootTime @6 :UInt64;
+    sourceFrameId @7 :UInt64;
+    sourceFrameEofBootTime @8 :UInt64;
+    validUntilBootTime @9 :UInt64;
+    # Display sides: left derives from camera-right, right from camera-left.
+    left @10 :Side;
+    right @11 :Side;
+
+    struct Side {
+      status @0 :Status;
+      confidence @1 :Float32;
+      warning @2 :Bool;
+      sourceFrameId @3 :UInt64;
+      sourceFrameEofBootTime @4 :UInt64;
+      sourceObservedMonoTime @5 :UInt64;
+      validUntilBootTime @6 :UInt64;
+
+      enum Status {
+        unknown @0;
+        clear @1;
+        warning @2;
+      }
+    }
+  }
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

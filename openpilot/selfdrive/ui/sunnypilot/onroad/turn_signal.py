@@ -89,8 +89,8 @@ class TurnSignalController:
   def update(self):
     CS = ui_state.sm['carState']
 
-    self._update_signal(self._left_signal, CS.leftBlindspot, CS.leftBlinker)
-    self._update_signal(self._right_signal, CS.rightBlindspot, CS.rightBlinker)
+    self._update_signal(self._left_signal, CS.leftBlindspot or ui_state.vision_asm_left, CS.leftBlinker)
+    self._update_signal(self._right_signal, CS.rightBlindspot or ui_state.vision_asm_right, CS.rightBlinker)
 
   def render(self, rect: rl.Rectangle):
     if not ui_state.turn_signals and not ui_state.blindspot:

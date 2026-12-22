@@ -291,6 +291,7 @@ SConscript([
   'openpilot/selfdrive/locationd/SConscript',
   'openpilot/selfdrive/modeld/SConscript',
   'openpilot/selfdrive/ui/SConscript',
+  'openpilot/starpilot/spot_monitor/SConscript',
 ])
 
 # Build desktop-only tools
