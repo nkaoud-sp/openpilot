@@ -5,6 +5,7 @@ from functools import lru_cache
 import hashlib
 import json
 import math
+from pathlib import Path
 from typing import Any
 
 from openpilot.starpilot.saved_source import read_saved
@@ -13,6 +14,7 @@ from openpilot.starpilot.spot_monitor.policy import Annotation, decode_annotatio
 
 KEY = "VASMPreferences"
 MAX_BYTES = 8192
+DEFAULT_REGIONS_PATH = Path(__file__).with_name("default_regions.json")
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,10 @@ class SavedPreferences:
 
   @property
   def fingerprint(self) -> str:
-    return hashlib.sha256(self.raw or b"").hexdigest() if self.valid else ""
+    if not self.valid:
+      return ""
+    # Unsaved settings fingerprint their effective defaults, so changing the shipped regions changes it too.
+    return hashlib.sha256(self.raw if self.raw is not None else encode(self.preferences)).hexdigest()
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -87,12 +92,18 @@ def encode(preferences: Preferences) -> bytes:
   return raw
 
 
+@lru_cache(maxsize=1)
+def default_annotation() -> Annotation:
+  """Shipped camera regions, used until the user saves V-ASM settings. Warnings stay off by default."""
+  return decode_annotation(DEFAULT_REGIONS_PATH.read_bytes())
+
+
 def read_preferences(params: Any) -> SavedPreferences:
   raw, readable = read_saved(params, KEY, MAX_BYTES)
   if not readable:
     return SavedPreferences(raw, False, False)
   if raw is None:
-    return SavedPreferences(None, True, True)
+    return SavedPreferences(None, True, True, Preferences(annotation=default_annotation()))
   preferences = _decoded(raw)
   return SavedPreferences(raw, True, preferences is not None, preferences or Preferences())
 

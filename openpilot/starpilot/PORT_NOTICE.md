@@ -19,6 +19,7 @@ Changes made for this branch:
 - Manager: `vasm_monitor` process in `system/manager/process_config.py`, gated on onroad state, an enabled valid `VASMPreferences`, and the model asset.
 - Settings: V-ASM toggle in the sunnypilot Visuals panel, routed through `VASMOwner`.
 - Onroad: `selfdrive/ui/sunnypilot/onroad/vasm_indicators.py`, drawn from the TICI HUD renderer. It reuses the blind-spot icon.
+- Default regions: `spot_monitor/default_regions.json` holds camera regions traced from one cabin photo. They apply when no `VASMPreferences` document is saved. Warnings stay off until the user enables them, and saving any settings replaces the defaults.
 - `.gitignore`: re-includes the V-ASM runtime `.so` files, which the repo's `*.so` rule would otherwise exclude.
 
 Not ported: StarPilot's Galaxy web editor (`galaxy/web/js/vasm.js`), which is the only place to draw camera regions. The toggle stays unavailable until regions are configured.
