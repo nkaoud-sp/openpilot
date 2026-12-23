@@ -38,11 +38,11 @@ class Preferences:
   wide_enabled: bool | None = None
   road_annotation: Annotation | None = None  # Main road camera regions; version 4 and later.
   road_enabled: bool | None = None
-  # Per-camera confidence and confirm, version 5. None follows the cabin's values above.
-  front_confidence: float | None = None
-  front_smooth_seconds: float | None = None
-  road_confidence: float | None = None
-  road_smooth_seconds: float | None = None
+  # Each camera's own confidence and confirm, version 5. Independent: no camera's values follow another's.
+  front_confidence: float = 0.85
+  front_smooth_seconds: float = 0.3
+  road_confidence: float = 0.85
+  road_smooth_seconds: float = 0.3
 
   def regions(self, lane: str) -> Annotation | None:
     return getattr(self, LANE_FIELDS[lane][0])
@@ -60,10 +60,7 @@ class Preferences:
     """(confidence, confirm seconds) for one camera's warnings."""
     if lane == "cabin":
       return self.confidence, self.smooth_seconds
-    confidence = getattr(self, f"{lane}_confidence")
-    smooth = getattr(self, f"{lane}_smooth_seconds")
-    return (self.confidence if confidence is None else confidence,
-            self.smooth_seconds if smooth is None else smooth)
+    return getattr(self, f"{lane}_confidence"), getattr(self, f"{lane}_smooth_seconds")
 
 
 @dataclass(frozen=True)
@@ -163,11 +160,10 @@ def encode(preferences: Preferences) -> bytes:
     flag = getattr(preferences, LANE_FIELDS[lane][1])
     if flag not in (None, True, False) or (flag is True and preferences.regions(lane) is None):
       raise ValueError("Invalid V-ASM preferences")
-    if lane != "cabin":
-      for value, confidence in ((getattr(preferences, f"{lane}_confidence"), True),
-                                (getattr(preferences, f"{lane}_smooth_seconds"), False)):
-        if value is not None and not _tuned(value, confidence=confidence):
-          raise ValueError("Invalid V-ASM preferences")
+  for lane in ("front", "road"):
+    confidence, smooth = preferences.tuning(lane)
+    if not _tuned(confidence, confidence=True) or not _tuned(smooth, confidence=False):
+      raise ValueError("Invalid V-ASM preferences")
   if preferences.enabled and all(preferences.regions(lane) is None for lane in LANES):
     raise ValueError("Invalid V-ASM preferences")
 
@@ -179,8 +175,8 @@ def encode(preferences: Preferences) -> bytes:
              "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds}
   # Store each camera's own switch, even while the master is off, so turning the master back on restores it.
   on = {lane: preferences.lane_flag(lane) and preferences.regions(lane) is not None for lane in LANES}
-  tuned = any(getattr(preferences, attr) is not None for attr in
-              ("front_confidence", "front_smooth_seconds", "road_confidence", "road_smooth_seconds"))
+  defaults = Preferences()
+  tuned = preferences.tuning("front") != defaults.tuning("front") or preferences.tuning("road") != defaults.tuning("road")
   # Settings that fit an older shape keep its exact bytes: version 2 (cabin), 3 (+front), 4 (+road), 5 (+tuning).
   if tuned:
     version = 5
