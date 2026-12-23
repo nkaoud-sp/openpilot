@@ -495,10 +495,9 @@ class VASMRuntime:
         self.runtime_state = "stale: camera expired after inference"
         self._send(self._observation("stale", after[0], after[1], eof_boot_ns, frame_id, side))
         return None
-      if self.policy.threshold != self.saved.preferences.confidence or \
-         self.policy.smooth_seconds != self.saved.preferences.smooth_seconds:
-        self.policy = WarningPolicy(threshold=self.saved.preferences.confidence,
-                                    smooth_seconds=self.saved.preferences.smooth_seconds,
+      threshold, smooth = self.saved.preferences.tuning(self.lane)
+      if self.policy.threshold != threshold or self.policy.smooth_seconds != smooth:
+        self.policy = WarningPolicy(threshold=threshold, smooth_seconds=smooth,
                                     mirrored=self.lane == LANE_CABIN)
       if set(scores) != set(sides):
         raise ValueError("Incomplete DSP side scores")

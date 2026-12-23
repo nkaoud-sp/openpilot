@@ -30,14 +30,19 @@ LANES = tuple(LANE_FIELDS)
 class Preferences:
   enabled: bool = False  # Master switch from Tweaks; a camera also needs its own switch and regions.
   annotation: Annotation | None = None  # Cabin camera regions.
-  confidence: float = 0.85
+  confidence: float = 0.85  # Cabin confidence; the other cameras use their own when set.
   smooth_seconds: float = 0.3
   wide_annotation: Annotation | None = None  # Front wide road camera regions; version 3 and later.
   # Per-camera switches from setup. None follows the master switch, which is how version 2 settings read.
   cabin_enabled: bool | None = None
   wide_enabled: bool | None = None
-  road_annotation: Annotation | None = None  # Main road camera regions; version 4 only.
+  road_annotation: Annotation | None = None  # Main road camera regions; version 4 and later.
   road_enabled: bool | None = None
+  # Per-camera confidence and confirm, version 5. None follows the cabin's values above.
+  front_confidence: float | None = None
+  front_smooth_seconds: float | None = None
+  road_confidence: float | None = None
+  road_smooth_seconds: float | None = None
 
   def regions(self, lane: str) -> Annotation | None:
     return getattr(self, LANE_FIELDS[lane][0])
@@ -50,6 +55,15 @@ class Preferences:
   def lane_enabled(self, lane: str) -> bool:
     """A camera runs only when the master, its own switch, and its own regions are all on."""
     return self.enabled and self.lane_flag(lane) and self.regions(lane) is not None
+
+  def tuning(self, lane: str) -> tuple[float, float]:
+    """(confidence, confirm seconds) for one camera's warnings."""
+    if lane == "cabin":
+      return self.confidence, self.smooth_seconds
+    confidence = getattr(self, f"{lane}_confidence")
+    smooth = getattr(self, f"{lane}_smooth_seconds")
+    return (self.confidence if confidence is None else confidence,
+            self.smooth_seconds if smooth is None else smooth)
 
 
 @dataclass(frozen=True)
@@ -67,6 +81,12 @@ class SavedPreferences:
     return hashlib.sha256(self.raw if self.raw is not None else encode(self.preferences)).hexdigest()
 
 
+def _tuned(value: Any, *, confidence: bool) -> bool:
+  if type(value) not in (int, float) or not math.isfinite(value):
+    return False
+  return 0.2 <= value <= 1.0 if confidence else 0.01 <= value <= 0.5
+
+
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
   result: dict[str, object] = {}
   for key, value in pairs:
@@ -82,19 +102,20 @@ def decode(raw: bytes) -> Preferences | None:
   try:
     data = json.loads(raw, object_pairs_hook=_unique,
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")))
-    if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2, 3, 4):
+    if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2, 3, 4, 5):
       return None
     version = data["version"]
     expected = {"version", "enabled", "annotation", "confidence", "smoothSeconds"}
     if version >= 3:
       expected |= {"wideAnnotation", "cabinEnabled", "wideEnabled"}
-    if version == 4:
+    if version >= 4:
       expected |= {"roadAnnotation", "roadEnabled"}
+    if version == 5:
+      expected |= {"frontConfidence", "frontSmoothSeconds", "roadConfidence", "roadSmoothSeconds"}
     if set(data) != expected or type(data["enabled"]) is not bool:
       return None
     confidence, smooth = data["confidence"], data["smoothSeconds"]
-    if type(confidence) not in (int, float) or type(smooth) not in (int, float) or not math.isfinite(confidence) or \
-       not math.isfinite(smooth) or not 0.2 <= confidence <= 1.0 or not 0.01 <= smooth <= 0.5:
+    if not _tuned(confidence, confidence=True) or not _tuned(smooth, confidence=False):
       return None
     if version == 1:
       confidence, smooth = Preferences().confidence, Preferences().smooth_seconds
@@ -102,11 +123,17 @@ def decode(raw: bytes) -> Preferences | None:
                               "confidence": float(confidence), "smooth_seconds": float(smooth)}
     # Version 2 had one switch, which follows the master; later versions store each camera's own switch.
     if version >= 3:
-      fields["cabin_enabled"], fields["wide_enabled"] = data["cabinEnabled"], data["wideEnabled"]
-      fields["wide_annotation"] = _annotation(data["wideAnnotation"])
-    if version == 4:
-      fields["road_enabled"] = data["roadEnabled"]
-      fields["road_annotation"] = _annotation(data["roadAnnotation"])
+      fields.update(cabin_enabled=data["cabinEnabled"], wide_enabled=data["wideEnabled"],
+                    wide_annotation=_annotation(data["wideAnnotation"]))
+    if version >= 4:
+      fields.update(road_enabled=data["roadEnabled"], road_annotation=_annotation(data["roadAnnotation"]))
+    if version == 5:
+      tuned = {"frontConfidence": "front_confidence", "frontSmoothSeconds": "front_smooth_seconds",
+               "roadConfidence": "road_confidence", "roadSmoothSeconds": "road_smooth_seconds"}
+      for key, attr in tuned.items():
+        if not _tuned(data[key], confidence="Confidence" in key):
+          return None
+        fields[attr] = float(data[key])
     for regions_attr, flag_attr, _, _ in LANE_FIELDS.values():
       flag = fields.get(flag_attr)
       if flag is not None and type(flag) is not bool:
@@ -130,14 +157,17 @@ def _annotation(value: Any) -> Annotation | None:
 
 def encode(preferences: Preferences) -> bytes:
   if type(preferences) is not Preferences or type(preferences.enabled) is not bool or \
-     type(preferences.confidence) not in (int, float) or type(preferences.smooth_seconds) not in (int, float) or \
-     not math.isfinite(preferences.confidence) or not math.isfinite(preferences.smooth_seconds) or \
-     not 0.2 <= preferences.confidence <= 1.0 or not 0.01 <= preferences.smooth_seconds <= 0.5:
+     not _tuned(preferences.confidence, confidence=True) or not _tuned(preferences.smooth_seconds, confidence=False):
     raise ValueError("Invalid V-ASM preferences")
   for lane in LANES:
     flag = getattr(preferences, LANE_FIELDS[lane][1])
     if flag not in (None, True, False) or (flag is True and preferences.regions(lane) is None):
       raise ValueError("Invalid V-ASM preferences")
+    if lane != "cabin":
+      for value, confidence in ((getattr(preferences, f"{lane}_confidence"), True),
+                                (getattr(preferences, f"{lane}_smooth_seconds"), False)):
+        if value is not None and not _tuned(value, confidence=confidence):
+          raise ValueError("Invalid V-ASM preferences")
   if preferences.enabled and all(preferences.regions(lane) is None for lane in LANES):
     raise ValueError("Invalid V-ASM preferences")
 
@@ -149,8 +179,12 @@ def encode(preferences: Preferences) -> bytes:
              "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds}
   # Store each camera's own switch, even while the master is off, so turning the master back on restores it.
   on = {lane: preferences.lane_flag(lane) and preferences.regions(lane) is not None for lane in LANES}
-  # Settings that fit an older shape keep its exact bytes: version 2 (cabin), 3 (+front), 4 (+road).
-  if preferences.road_annotation is not None or on["road"] or preferences.road_enabled is not None:
+  tuned = any(getattr(preferences, attr) is not None for attr in
+              ("front_confidence", "front_smooth_seconds", "road_confidence", "road_smooth_seconds"))
+  # Settings that fit an older shape keep its exact bytes: version 2 (cabin), 3 (+front), 4 (+road), 5 (+tuning).
+  if tuned:
+    version = 5
+  elif preferences.road_annotation is not None or on["road"] or preferences.road_enabled is not None:
     version = 4
   elif preferences.wide_annotation is not None or on["front"] or on["cabin"] != preferences.enabled:
     version = 3
@@ -159,8 +193,11 @@ def encode(preferences: Preferences) -> bytes:
   if version >= 3:
     payload |= {"version": version, "wideAnnotation": regions_json("front"), "cabinEnabled": on["cabin"],
                 "wideEnabled": on["front"]}
-  if version == 4:
+  if version >= 4:
     payload |= {"roadAnnotation": regions_json("road"), "roadEnabled": on["road"]}
+  if version == 5:
+    payload |= {"frontConfidence": preferences.tuning("front")[0], "frontSmoothSeconds": preferences.tuning("front")[1],
+                "roadConfidence": preferences.tuning("road")[0], "roadSmoothSeconds": preferences.tuning("road")[1]}
   raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
   if len(raw) > MAX_BYTES:
     raise ValueError("Oversized V-ASM preferences")
