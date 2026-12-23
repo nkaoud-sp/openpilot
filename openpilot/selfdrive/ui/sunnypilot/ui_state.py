@@ -61,6 +61,8 @@ class UIStateSP:
     self.vasm = VASMState()
     self.vision_asm_left = False  # Camera-based adjacent warning, display-left side.
     self.vision_asm_right = False
+    self.vision_front_left = False  # Front wide road camera, unmirrored: display-left is camera-left.
+    self.vision_front_right = False
     self.chevron_metrics = None
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
@@ -84,6 +86,7 @@ class UIStateSP:
   def update(self) -> None:
     self.vasm.update(self.params, self.sm, self.started)
     self.vision_asm_left, self.vision_asm_right = self.vasm.left, self.vasm.right
+    self.vision_front_left, self.vision_front_right = self.vasm.front_left, self.vasm.front_right
     if self.sunnylink_enabled:
       self.sunnylink_state.start()
     else:

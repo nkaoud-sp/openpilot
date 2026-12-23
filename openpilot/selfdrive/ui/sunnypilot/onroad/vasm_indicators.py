@@ -7,6 +7,7 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 MARGIN_X = 20
 LABEL_Y_OFFSET = 236  # Just below the blind-spot icons, which end near y=228.
 LABEL_SIZE = 36
+FRONT_LABEL_Y_OFFSET = LABEL_Y_OFFSET + LABEL_SIZE + 10  # Front wide camera readout, under the cabin labels.
 STATUS_SIZE = 26
 STATUS_Y_OFFSET = 420
 STATUS_LINE_GAP = 40
@@ -21,11 +22,13 @@ class VASMIndicators:
   def __init__(self):
     self._font = gui_app.font(FontWeight.SEMI_BOLD)
     self._sides = {'left': None, 'right': None}
+    self._front_sides = {'left': None, 'right': None}
     self._status_lines: list[str] = []
 
   def update(self, vasm) -> None:
     """Copy the latest V-ASM state for drawing; `vasm` is ui_state.vasm."""
     self._sides = dict(vasm.sides)
+    self._front_sides = dict(vasm.front_sides)
     self._status_lines = list(vasm.status_lines)
 
   def _draw_text(self, text: str, size: int, pos: tuple[float, float], color: rl.Color) -> None:
@@ -33,9 +36,9 @@ class VASMIndicators:
     rl.draw_rectangle(int(pos[0] - PAD_X), int(pos[1] - PAD_Y), int(width + 2 * PAD_X), int(size + 2 * PAD_Y), BACKDROP)
     rl.draw_text_ex(self._font, text, rl.Vector2(*pos), size, 0, color)
 
-  def _draw_label(self, side: str, pos: tuple[float, float], right_edge: float | None = None) -> None:
-    prefix = 'L' if side == 'left' else 'R'
-    state = self._sides[side]
+  def _draw_label(self, side: str, pos: tuple[float, float], right_edge: float | None = None, *, front: bool = False) -> None:
+    prefix = ('F' if front else '') + ('L' if side == 'left' else 'R')
+    state = (self._front_sides if front else self._sides)[side]
     if state is None or state.status == 'unknown':
       text, color = f"{prefix} --", GREY
     else:
@@ -49,5 +52,8 @@ class VASMIndicators:
     label_y = rect.y + LABEL_Y_OFFSET
     self._draw_label('left', (rect.x + MARGIN_X, label_y))
     self._draw_label('right', (0, label_y), right_edge=rect.x + rect.width - MARGIN_X)
+    front_y = rect.y + FRONT_LABEL_Y_OFFSET
+    self._draw_label('left', (rect.x + MARGIN_X, front_y), front=True)
+    self._draw_label('right', (0, front_y), right_edge=rect.x + rect.width - MARGIN_X, front=True)
     for i, line in enumerate(self._status_lines):
       self._draw_text(line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET + i * STATUS_LINE_GAP), WHITE)

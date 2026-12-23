@@ -8,13 +8,17 @@ from openpilot.starpilot.spot_monitor.preferences import read_preferences
 REFRESH_NS = 1_000_000_000
 class VASMState:
   def __init__(self):
-    self._reader = ObservationReader()
+    self._reader = ObservationReader("observation")  # Cabin lane.
+    self._front_reader = ObservationReader("wideObservation")  # Front wide road lane.
     self._fingerprint = ""
     self._refresh_ns = -REFRESH_NS
     self.prefs_state = "not read"
     self.left = False  # Display-left side warning (camera right).
     self.right = False  # Display-right side warning (camera left).
     self.sides = {'left': None, 'right': None}  # Per-side readout: status, confidence, warning.
+    self.front_left = False  # Front wide view is unmirrored: display-left is camera-left.
+    self.front_right = False
+    self.front_sides = {'left': None, 'right': None}
     self.status_lines: list[str] = []
 
   def _refresh_settings(self, params, now_ns: int) -> None:
@@ -41,31 +45,41 @@ class VASMState:
   def update(self, params, sm, started: bool) -> None:
     self._refresh_settings(params, time.monotonic_ns())
     pair = clock_pair_ns()
-    warning = None
+    warning = front = None
     if pair is not None and started:
       now_mono_ns, now_boot_ns = pair
       kwargs = {'now_mono_ns': now_mono_ns, 'now_boot_ns': now_boot_ns, 'settings_fingerprint': self._fingerprint}
       if sm.updated['spotMonitorState']:
         event = _Adapter(sm)
         warning = self._reader.read(event, **kwargs)
+        front = self._front_reader.read(event, **kwargs)
       else:
         warning = self._reader.current_at(**kwargs)
+        front = self._front_reader.current_at(**kwargs)
 
     self.sides = {'left': warning.display_left if warning else None,
                   'right': warning.display_right if warning else None}
     self.left = bool(warning and warning.display_left.warning)
     self.right = bool(warning and warning.display_right.warning)
+    self.front_sides = {'left': front.display_left if front else None,
+                        'right': front.display_right if front else None}
+    self.front_left = bool(front and front.display_left.warning)
+    self.front_right = bool(front and front.display_right.warning)
 
     if sm.seen['spotMonitorState']:
       age = time.monotonic() - sm.recv_time['spotMonitorState']
       observation = sm['spotMonitorState'].observation
       messages = f"last {age:.0f}s ago"
-      runtime_line = f"runtime {observation.runtimeState} | seq {observation.sequence}"
+      runtime_line = f"cabin {observation.runtimeState} | seq {observation.sequence}"
+      front_observation = sm['spotMonitorState'].wideObservation
+      front_line = f"front {front_observation.runtimeState} | seq {front_observation.sequence}"
     else:
       messages = "none received"
-      runtime_line = "runtime no messages"
+      runtime_line = "cabin no messages"
+      front_line = "front no messages"
     process = self._process_state(sm)
-    self.status_lines = [f"V-ASM setting {self.prefs_state} | process {process} | messages {messages}", runtime_line]
+    self.status_lines = [f"V-ASM setting {self.prefs_state} | process {process} | messages {messages}",
+                         runtime_line, front_line]
 
 
 class _Adapter:
