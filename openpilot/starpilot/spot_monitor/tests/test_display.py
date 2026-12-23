@@ -1,5 +1,5 @@
-from openpilot.starpilot.spot_monitor.display import (HIDE_DEBUG_KEY, HIDE_INDICATORS_KEY, debug_shown, indicators_shown,
-                                                      set_debug_shown, set_indicators_shown)
+from openpilot.starpilot.spot_monitor.display import (HIDE_INDICATORS_KEY, debug_shown, indicators_shown, set_debug_shown,
+                                                      set_indicators_shown)
 
 
 class FakeParams:

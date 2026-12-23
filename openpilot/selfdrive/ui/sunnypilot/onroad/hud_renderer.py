@@ -16,6 +16,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartC
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_assist_indicators import LongAssistIndicatorsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.vasm_indicators import VASMIndicators
+from openpilot.selfdrive.ui.sunnypilot.onroad.detection_feeds import DetectionFeeds
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -38,6 +39,7 @@ class HudRendererSP(HudRenderer):
     self.long_assist_indicators_renderer = LongAssistIndicatorsRenderer()
     self.turn_signal_controller = TurnSignalController()
     self.vasm_indicators = VASMIndicators()
+    self.detection_feeds = DetectionFeeds()
     self.circular_alerts_renderer = CircularAlertsRenderer()
     self.speed_renderer = SpeedRenderer()
     self._torque_bar = TorqueBar(scale=3.0, always=True)
@@ -64,6 +66,7 @@ class HudRendererSP(HudRenderer):
     self.long_assist_indicators_renderer.update()
     self.turn_signal_controller.update()
     self.vasm_indicators.update(ui_state.vasm)
+    self.detection_feeds.update(ui_state.vasm)
     self.circular_alerts_renderer.update()
     self.speed_renderer.update()
 
@@ -150,5 +153,6 @@ class HudRendererSP(HudRenderer):
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)
     self.vasm_indicators.render(rect)
+    self.detection_feeds.render(rect)
     self.circular_alerts_renderer.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)

@@ -2,7 +2,7 @@
 import time
 
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
-from openpilot.starpilot.spot_monitor.display import debug_shown, indicators_shown
+from openpilot.starpilot.spot_monitor.display import debug_shown, feeds_shown, indicators_shown
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 
@@ -27,6 +27,8 @@ class VASMState:
     self.status_lines: list[str] = []
     self.show_indicators = True  # Labels and edge/halo indicators.
     self.show_debug = True  # Status lines.
+    self.show_feeds = False  # Live detection feeds (opt-in).
+    self.regions = {'cabin': None, 'front': None, 'road': None}  # Saved detection windows per camera.
 
   def _refresh_settings(self, params, now_ns: int) -> None:
     if now_ns - self._refresh_ns < REFRESH_NS:
@@ -34,7 +36,10 @@ class VASMState:
     self._refresh_ns = now_ns
     self.show_indicators = indicators_shown(params)
     self.show_debug = debug_shown(params)
+    self.show_feeds = feeds_shown(params)
     saved = read_preferences(params)
+    prefs = saved.preferences if saved.readable and saved.valid else None
+    self.regions = {lane: prefs.regions(lane) if prefs else None for lane in ('cabin', 'front', 'road')}
     if not (saved.readable and saved.valid):
       self.prefs_state, self._fingerprint = "invalid", ""
     elif not saved.preferences.enabled:

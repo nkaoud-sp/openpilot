@@ -9,6 +9,7 @@ import raylib_nb as rl
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import BlindSpotIndicators
 from openpilot.selfdrive.ui.sunnypilot.onroad.vasm_indicators import VASMIndicators
+from openpilot.selfdrive.ui.sunnypilot.onroad.detection_feeds import DetectionFeeds
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 
@@ -17,12 +18,14 @@ class HudRendererSP(HudRenderer):
     super().__init__()
     self.blind_spot_indicators = BlindSpotIndicators()
     self.vasm_indicators = VASMIndicators()
+    self.detection_feeds = DetectionFeeds()
     self._sp_engaged: bool = False
 
   def _update_state(self) -> None:
     super()._update_state()
     self.blind_spot_indicators.update()
     self.vasm_indicators.update(ui_state.vasm)
+    self.detection_feeds.update(ui_state.vasm)
 
     sp_engaged = ui_state.engaged
     if sp_engaged != self._sp_engaged:
@@ -33,3 +36,4 @@ class HudRendererSP(HudRenderer):
     super()._render(rect)
     self.blind_spot_indicators.render(rect)
     self.vasm_indicators.render(rect)
+    self.detection_feeds.render(rect)

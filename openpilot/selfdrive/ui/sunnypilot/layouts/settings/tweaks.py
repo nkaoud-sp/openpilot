@@ -15,7 +15,8 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
-from openpilot.starpilot.spot_monitor.display import debug_shown, indicators_shown, set_debug_shown, set_indicators_shown
+from openpilot.starpilot.spot_monitor.display import (debug_shown, feeds_shown, indicators_shown, set_debug_shown,
+                                                       set_feeds_shown, set_indicators_shown)
 from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -133,6 +134,12 @@ class TweaksLayout(Widget):
       initial_state=True,
       callback=lambda enabled: set_debug_shown(ui_state.params, enabled),
     )
+    self._vasm_show_feeds = toggle_item_sp(
+      title=lambda: tr("Show V-ASM Detection Feeds"),
+      description=lambda: tr("When a window detects a vehicle, show its live camera view in the screen corner until one second after it clears."),
+      initial_state=False,
+      callback=lambda enabled: set_feeds_shown(ui_state.params, enabled),
+    )
     self._vasm_setup_button = button_item_sp(
       title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
       description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
@@ -158,6 +165,7 @@ class TweaksLayout(Widget):
       self._vasm_toggle,
       self._vasm_show_indicators,
       self._vasm_show_debug,
+      self._vasm_show_feeds,
       self._use_c4_ui,
       self._auto_lock_button,
     ]
@@ -215,6 +223,7 @@ class TweaksLayout(Widget):
     self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
     self._vasm_show_indicators.action_item.set_state(indicators_shown(ui_state.params))
     self._vasm_show_debug.action_item.set_state(debug_shown(ui_state.params))
+    self._vasm_show_feeds.action_item.set_state(feeds_shown(ui_state.params))
 
   @staticmethod
   def _on_use_c4_ui(state: bool):

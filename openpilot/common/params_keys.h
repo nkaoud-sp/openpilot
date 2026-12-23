@@ -268,6 +268,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMPreferences", {PERSISTENT | DONT_LOG, JSON}},
     {"VASMHideIndicators", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the blue/green/magenta indicators.
     {"VASMHideDebugStatus", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the V-ASM status lines.
+    {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},
