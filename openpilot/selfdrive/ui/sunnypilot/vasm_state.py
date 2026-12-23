@@ -10,6 +10,7 @@ class VASMState:
   def __init__(self):
     self._reader = ObservationReader("observation")  # Cabin lane.
     self._front_reader = ObservationReader("wideObservation")  # Front wide road lane.
+    self._road_reader = ObservationReader("roadObservation")  # Main narrow road lane.
     self._fingerprint = ""
     self._refresh_ns = -REFRESH_NS
     self.prefs_state = "not read"
@@ -19,6 +20,9 @@ class VASMState:
     self.front_left = False  # Front wide view is unmirrored: display-left is camera-left.
     self.front_right = False
     self.front_sides = {'left': None, 'right': None}
+    self.road_left = False
+    self.road_right = False
+    self.road_sides = {'left': None, 'right': None}
     self.status_lines: list[str] = []
 
   def _refresh_settings(self, params, now_ns: int) -> None:
@@ -45,7 +49,7 @@ class VASMState:
   def update(self, params, sm, started: bool) -> None:
     self._refresh_settings(params, time.monotonic_ns())
     pair = clock_pair_ns()
-    warning = front = None
+    warning = front = road = None
     if pair is not None and started:
       now_mono_ns, now_boot_ns = pair
       kwargs = {'now_mono_ns': now_mono_ns, 'now_boot_ns': now_boot_ns, 'settings_fingerprint': self._fingerprint}
@@ -53,9 +57,11 @@ class VASMState:
         event = _Adapter(sm)
         warning = self._reader.read(event, **kwargs)
         front = self._front_reader.read(event, **kwargs)
+        road = self._road_reader.read(event, **kwargs)
       else:
         warning = self._reader.current_at(**kwargs)
         front = self._front_reader.current_at(**kwargs)
+        road = self._road_reader.current_at(**kwargs)
 
     self.sides = {'left': warning.display_left if warning else None,
                   'right': warning.display_right if warning else None}
@@ -65,6 +71,10 @@ class VASMState:
                         'right': front.display_right if front else None}
     self.front_left = bool(front and front.display_left.warning)
     self.front_right = bool(front and front.display_right.warning)
+    self.road_sides = {'left': road.display_left if road else None,
+                       'right': road.display_right if road else None}
+    self.road_left = bool(road and road.display_left.warning)
+    self.road_right = bool(road and road.display_right.warning)
 
     if sm.seen['spotMonitorState']:
       age = time.monotonic() - sm.recv_time['spotMonitorState']
@@ -73,13 +83,16 @@ class VASMState:
       runtime_line = f"cabin {observation.runtimeState} | seq {observation.sequence}"
       front_observation = sm['spotMonitorState'].wideObservation
       front_line = f"front {front_observation.runtimeState} | seq {front_observation.sequence}"
+      road_observation = sm['spotMonitorState'].roadObservation
+      road_line = f"road {road_observation.runtimeState} | seq {road_observation.sequence}"
     else:
       messages = "none received"
       runtime_line = "cabin no messages"
       front_line = "front no messages"
+      road_line = "road no messages"
     process = self._process_state(sm)
     self.status_lines = [f"V-ASM setting {self.prefs_state} | process {process} | messages {messages}",
-                         runtime_line, front_line]
+                         runtime_line, front_line, road_line]
 
 
 class _Adapter:

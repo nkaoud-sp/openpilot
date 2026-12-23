@@ -1,12 +1,14 @@
 """Parked camera polygon setup for StarPilot Vision-ASM: cabin or unmirrored front wide road camera."""
+from dataclasses import replace
+
 import raylib_nb as rl
 
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.actions import commit
-from openpilot.starpilot.spot_monitor.editor import AnnotationDraft, LANES
-from openpilot.starpilot.spot_monitor.preferences import Preferences, default_annotation, encode, read_preferences
+from openpilot.starpilot.spot_monitor.editor import AnnotationDraft
+from openpilot.starpilot.spot_monitor.preferences import LANES, default_annotation, encode, read_preferences
 from openpilot.system.ui.lib.application import gui_app, TextAlignment
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import gui_label
@@ -17,6 +19,7 @@ class VisionASMSetup(Widget):
     super().__init__()
     self.cabin_camera = CameraView("camerad", VisionStreamType.VISION_STREAM_CABIN)
     self.front_camera = CameraView("camerad", VisionStreamType.VISION_STREAM_WIDE_ROAD)
+    self.road_camera = CameraView("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD)
     self.lane = "cabin"
     self.saved = read_preferences(ui_state.params)
     self._load_drafts()  # Defaults already apply when nothing is saved.
@@ -33,7 +36,7 @@ class VisionASMSetup(Widget):
 
   @property
   def camera(self) -> CameraView:
-    return self.front_camera if self.lane == "front" else self.cabin_camera
+    return {"cabin": self.cabin_camera, "front": self.front_camera, "road": self.road_camera}[self.lane]
 
   @property
   def draft(self) -> AnnotationDraft:
@@ -46,6 +49,8 @@ class VisionASMSetup(Widget):
   def _intro(self) -> str:
     if self.lane == "front":
       return "Tap the front corner windows (3-32 points). Not mirrored. Enable switch is for this camera."
+    if self.lane == "road":
+      return "Tap the road-view side windows (3-32 points). Not mirrored. Enable switch is for this camera."
     return "Tap the side window (3-32 points). Mirrored preview. Enable switch is for this camera."
 
   def show_event(self):
@@ -61,6 +66,7 @@ class VisionASMSetup(Widget):
     ui_state.params.put_bool("IsDriverViewEnabled", self.previous_driver_view, block=True)
     self.cabin_camera.frame = None
     self.front_camera.frame = None
+    self.road_camera.frame = None
 
   def _render(self, rect):
     if not ui_state.is_offroad():
@@ -87,9 +93,9 @@ class VisionASMSetup(Widget):
       self.image_rect = rl.Rectangle(0, 0, 0, 0)
       gui_label(self.camera_rect, f"Waiting for {self.lane} camera", font_size=40, alignment=TextAlignment.CENTER)
     labels = [f"{'* ' if self.side == 'left' else ''}Left window", f"{'* ' if self.side == 'right' else ''}Right window",
-              "Undo", "Clear side", "Clear both", f"{'Front' if self.lane == 'front' else 'Cabin'}: {'On' if self.draft.enabled else 'Off'}",
+              "Undo", "Clear side", "Clear both", f"{self.lane.title()}: {'On' if self.draft.enabled else 'Off'}",
               f"Confidence: {self.draft.confidence:.2f}", f"Confirm: {self.draft.confirmation:.2f}s", "Save", "Close",
-              "Load preset", f"Camera: {'Front' if self.lane == 'front' else 'Cabin'}"]
+              "Load preset", f"Camera: {self.lane.title()}"]
     self.buttons = []
     for i, label in enumerate(labels):
       button = rl.Rectangle(rect.x + (i % 6) * rect.width / 6 + 4, rect.y + rect.height - 170 + (i // 6) * 85,
@@ -116,7 +122,7 @@ class VisionASMSetup(Widget):
     if index in (0, 1):
       self.side = "left" if index == 0 else "right"
     elif index == 11:
-      self.lane = "front" if self.lane == "cabin" else "cabin"
+      self.lane = LANES[(LANES.index(self.lane) + 1) % len(LANES)]
       self.side = "left"
       self.message = self._intro()
     elif index == 2 and self.draft.points[self.side]:
@@ -138,8 +144,7 @@ class VisionASMSetup(Widget):
         self.message = "Wait for the cabin camera before saving."
         return
       try:
-        dimensions = frame or (self.saved.preferences.wide_annotation if self.lane == "front"
-                               else self.saved.preferences.annotation)
+        dimensions = frame or self.saved.preferences.regions(self.lane)
         width, height = (dimensions.width, dimensions.height) if dimensions else (1928, 1208)
         preferences = self.draft.preferences(width, height)
         if not ui_state.is_offroad():
@@ -155,10 +160,10 @@ class VisionASMSetup(Widget):
     elif index == 9:
       gui_app.pop_widget()
     elif index == 10:
-      if self.lane == "front":
-        self.message = "No vehicle preset for the front camera; tap the corner windows, then Save."
+      if self.lane != "cabin":
+        self.message = f"No vehicle preset for the {self.lane} camera; tap its windows, then Save."
         return
-      # Keep the front regions already saved; only the cabin preset changes.
-      self.drafts["cabin"] = AnnotationDraft(Preferences(enabled=False, annotation=default_annotation(),
-                                                         wide_annotation=self.saved.preferences.wide_annotation), "cabin")
+      # Only the cabin regions and its switch change; the other cameras stay as saved.
+      preset = replace(self.saved.preferences, annotation=default_annotation(), cabin_enabled=False)
+      self.drafts["cabin"] = AnnotationDraft(preset, "cabin")
       self.message = "Vehicle preset loaded, disabled. Check both outlines on the live image, then enable and Save."

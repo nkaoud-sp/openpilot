@@ -504,6 +504,8 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
   observation @1 :Observation;
   # Front wide road camera, unmirrored; absent unless that lane has published.
   wideObservation @2 :Observation;
+  # Main narrow road camera, unmirrored; absent unless that lane has published.
+  roadObservation @3 :Observation;
 
   struct Observation {
     version @0 :UInt16;

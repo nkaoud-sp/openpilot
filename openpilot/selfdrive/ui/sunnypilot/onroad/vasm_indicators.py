@@ -23,12 +23,14 @@ class VASMIndicators:
     self._font = gui_app.font(FontWeight.SEMI_BOLD)
     self._sides = {'left': None, 'right': None}
     self._front_sides = {'left': None, 'right': None}
+    self._road_sides = {'left': None, 'right': None}
     self._status_lines: list[str] = []
 
   def update(self, vasm) -> None:
     """Copy the latest V-ASM state for drawing; `vasm` is ui_state.vasm."""
     self._sides = dict(vasm.sides)
     self._front_sides = dict(vasm.front_sides)
+    self._road_sides = dict(vasm.road_sides)
     self._status_lines = list(vasm.status_lines)
 
   def _draw_text(self, text: str, size: int, pos: tuple[float, float], color: rl.Color) -> None:
@@ -36,9 +38,9 @@ class VASMIndicators:
     rl.draw_rectangle(int(pos[0] - PAD_X), int(pos[1] - PAD_Y), int(width + 2 * PAD_X), int(size + 2 * PAD_Y), BACKDROP)
     rl.draw_text_ex(self._font, text, rl.Vector2(*pos), size, 0, color)
 
-  def _draw_label(self, side: str, pos: tuple[float, float], right_edge: float | None = None, *, front: bool = False) -> None:
-    prefix = ('F' if front else '') + ('L' if side == 'left' else 'R')
-    state = (self._front_sides if front else self._sides)[side]
+  def _draw_label(self, side: str, pos: tuple[float, float], right_edge: float | None = None, *, prefix_tag: str = '') -> None:
+    prefix = prefix_tag + ('L' if side == 'left' else 'R')
+    state = {'': self._sides, 'F': self._front_sides, 'N': self._road_sides}[prefix_tag][side]
     if state is None or state.status == 'unknown':
       text, color = f"{prefix} --", GREY
     else:
@@ -53,7 +55,10 @@ class VASMIndicators:
     self._draw_label('left', (rect.x + MARGIN_X, label_y))
     self._draw_label('right', (0, label_y), right_edge=rect.x + rect.width - MARGIN_X)
     front_y = rect.y + FRONT_LABEL_Y_OFFSET
-    self._draw_label('left', (rect.x + MARGIN_X, front_y), front=True)
-    self._draw_label('right', (0, front_y), right_edge=rect.x + rect.width - MARGIN_X, front=True)
+    self._draw_label('left', (rect.x + MARGIN_X, front_y), prefix_tag='F')
+    self._draw_label('right', (0, front_y), right_edge=rect.x + rect.width - MARGIN_X, prefix_tag='F')
+    road_y = front_y + LABEL_SIZE + 10  # Narrow road camera readout, under the front labels.
+    self._draw_label('left', (rect.x + MARGIN_X, road_y), prefix_tag='N')
+    self._draw_label('right', (0, road_y), right_edge=rect.x + rect.width - MARGIN_X, prefix_tag='N')
     for i, line in enumerate(self._status_lines):
       self._draw_text(line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET + i * STATUS_LINE_GAP), WHITE)

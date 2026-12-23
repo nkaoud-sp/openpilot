@@ -2,32 +2,28 @@
 import json
 
 from openpilot.starpilot.spot_monitor.policy import decode_annotation
-from openpilot.starpilot.spot_monitor.preferences import Preferences
-
-
-LANES = ("cabin", "front")
+from openpilot.starpilot.spot_monitor.preferences import LANE_FIELDS, LANES, Preferences
 
 
 class AnnotationDraft:
-  """One camera's regions being edited. The other camera's saved regions are carried through unchanged."""
+  """One camera's regions being edited. Every other camera's saved regions and switches are carried through unchanged."""
 
   def __init__(self, preferences: Preferences, lane: str = "cabin"):
     if lane not in LANES:
       raise ValueError("Unknown V-ASM camera")
     self.lane = lane
-    # This camera's own switch; the master switch and the other camera's switch are carried through unchanged.
+    # This camera's own switch; the master switch and the other cameras are carried through unchanged.
     self.enabled = preferences.lane_flag(lane)
     self._master = preferences.enabled
-    self._other_enabled = preferences.lane_flag("front" if lane == "cabin" else "cabin")
+    self._others = {other: (preferences.regions(other), preferences.lane_flag(other)) for other in LANES if other != lane}
     self.confidence = preferences.confidence
     self.confirmation = preferences.smooth_seconds
     self.points = {"left": [], "right": []}
-    own = preferences.annotation if lane == "cabin" else preferences.wide_annotation
-    self._other = preferences.wide_annotation if lane == "cabin" else preferences.annotation
+    own = preferences.regions(lane)
     if own is not None:
       for display, camera in self._pairs():
         polygon = getattr(own, f"camera_{camera}")
-        # The cabin preview is mirrored; the front wide view is not. Draft vertices use display coordinates.
+        # The cabin preview is mirrored; the road views are not. Draft vertices use display coordinates.
         if polygon:
           self.points[display] = [(1 - x, y) for x, y in polygon] if lane == "cabin" else list(polygon)
 
@@ -45,11 +41,14 @@ class AnnotationDraft:
         else:
           data[f"poly_{camera}"] = [[x * width, y * height] for x, y in self.points[display]]
       annotation = decode_annotation(json.dumps(data))
-    cabin, wide = (annotation, self._other) if self.lane == "cabin" else (self._other, annotation)
     if self.enabled and annotation is None:
       raise ValueError("Draw this camera's window regions before enabling it")
-    cabin_enabled, wide_enabled = (self.enabled, self._other_enabled) if self.lane == "cabin" else (self._other_enabled, self.enabled)
-    cabin_enabled, wide_enabled = bool(cabin_enabled), bool(wide_enabled)
-    return Preferences(enabled=self._master, annotation=cabin, confidence=self.confidence,
-                       smooth_seconds=self.confirmation, wide_annotation=wide,
-                       cabin_enabled=cabin_enabled, wide_enabled=wide_enabled)
+    fields = {"enabled": self._master, "confidence": self.confidence, "smooth_seconds": self.confirmation}
+    for lane in LANES:
+      if lane == self.lane:
+        regions, flag = annotation, self.enabled
+      else:
+        regions, flag = self._others[lane]
+      fields[LANE_FIELDS[lane][0]] = regions
+      fields[LANE_FIELDS[lane][1]] = bool(flag)
+    return Preferences(**fields)

@@ -63,6 +63,8 @@ class UIStateSP:
     self.vision_asm_right = False
     self.vision_front_left = False  # Front wide road camera, unmirrored: display-left is camera-left.
     self.vision_front_right = False
+    self.vision_road_left = False  # Main narrow road camera, unmirrored.
+    self.vision_road_right = False
     self.chevron_metrics = None
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
@@ -87,6 +89,7 @@ class UIStateSP:
     self.vasm.update(self.params, self.sm, self.started)
     self.vision_asm_left, self.vision_asm_right = self.vasm.left, self.vasm.right
     self.vision_front_left, self.vision_front_right = self.vasm.front_left, self.vasm.front_right
+    self.vision_road_left, self.vision_road_right = self.vasm.road_left, self.vasm.road_right
     if self.sunnylink_enabled:
       self.sunnylink_state.start()
     else:

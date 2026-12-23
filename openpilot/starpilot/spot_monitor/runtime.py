@@ -54,6 +54,9 @@ def _post_completion_interval_ns(base_interval_ns: int, inference_duration_ns: i
 
 LANE_CABIN = "cabin"
 LANE_FRONT = "front"
+LANE_ROAD = "road"
+# Wire field for each lane's observation inside SpotMonitorState.
+LANE_WIRE = {LANE_CABIN: "observation", LANE_FRONT: "wideObservation", LANE_ROAD: "roadObservation"}
 
 
 @dataclass(frozen=True)
@@ -168,7 +171,7 @@ def copy_cabin_crops(frame: CabinFrame, regions, buffers: dict[str, np.ndarray])
 
 
 class SpotMonitorPublisher:
-  """Publishes both lanes in one spotMonitorState message, keeping each lane's latest observation."""
+  """Publishes every lane in one spotMonitorState message, keeping each lane's latest observation."""
 
   def __init__(self, pm: Any):
     self.pm = pm
@@ -178,15 +181,12 @@ class SpotMonitorPublisher:
     from openpilot.cereal import messaging
 
     self.latest[observation.lane] = observation
-    cabin, front = self.latest.get(LANE_CABIN), self.latest.get(LANE_FRONT)
-    lanes = [o for o in (cabin, front) if o is not None]
+    lanes = list(self.latest.values())
     valid = any(o.status == "valid" and o.sequence > 0 for o in lanes)
     event = messaging.new_message("spotMonitorState", valid=valid)
     event.logMonoTime = max(o.observed_mono_ns for o in lanes)
-    if cabin is not None:
-      _write_observation(event.spotMonitorState.init("observation"), cabin)
-    if front is not None:
-      _write_observation(event.spotMonitorState.init("wideObservation"), front)
+    for lane, latest in self.latest.items():
+      _write_observation(event.spotMonitorState.init(LANE_WIRE[lane]), latest)
     self.pm.send("spotMonitorState", event)
 
 
@@ -236,12 +236,17 @@ def front_client_factory(client_type: Any, stream_type: Any) -> Any:
   return client_type("camerad", stream_type.VISION_STREAM_WIDE_ROAD, True)
 
 
+def road_client_factory(client_type: Any, stream_type: Any) -> Any:
+  """Attach only to camerad's existing unmirrored main narrow road stream; no camera startup."""
+  return client_type("camerad", stream_type.VISION_STREAM_NARROW_ROAD, True)
+
+
 class VASMRuntime:
   def __init__(self, params: Params, messages: Any, client_factory: Callable[[], Any], emit: Callable[[Observation], None],
                *, model_path: Path | None = None, mono_clock: Callable[[], int] = time.monotonic_ns,
                pair_clock: Callable[[], tuple[int, int] | None] = clock_pair_ns,
                model_factory: Callable[[Path], VASMInference] = VASMInference, lane: str = LANE_CABIN):
-    if lane not in (LANE_CABIN, LANE_FRONT):
+    if lane not in (LANE_CABIN, LANE_FRONT, LANE_ROAD):
       raise ValueError("Unknown V-ASM lane")
     self.lane = lane
     self.params, self.messages = params, messages
@@ -344,7 +349,7 @@ class VASMRuntime:
 
   def _annotation(self):
     preferences = self.saved.preferences
-    return preferences.wide_annotation if self.lane == LANE_FRONT else preferences.annotation
+    return preferences.regions(self.lane)
 
   def _fresh_authority(self, now_ns: int) -> bool:
     return vision_drive_ready(self.messages, now_ns)
@@ -553,7 +558,9 @@ def main() -> None:
                       publisher.publish, model_path=model_path, lane=LANE_CABIN)
   front = VASMRuntime(Params(), messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType),
                       publisher.publish, model_path=model_path, lane=LANE_FRONT)
-  runtimes = (cabin, front)
+  road = VASMRuntime(Params(), messages, lambda: road_client_factory(VisionIpcClient, VisionStreamType),
+                     publisher.publish, model_path=model_path, lane=LANE_ROAD)
+  runtimes = (cabin, front, road)
   try:
     while not stop.is_set():
       started = time.monotonic()

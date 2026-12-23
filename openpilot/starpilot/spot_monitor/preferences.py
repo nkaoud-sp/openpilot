@@ -17,26 +17,39 @@ MAX_BYTES = 8192
 DEFAULT_REGIONS_PATH = Path(__file__).with_name("default_regions.json")
 
 
+# Camera lanes: attribute, per-camera switch attribute, and saved keys. Cabin is the original camera.
+LANE_FIELDS = {
+  "cabin": ("annotation", "cabin_enabled", "annotation", "cabinEnabled"),
+  "front": ("wide_annotation", "wide_enabled", "wideAnnotation", "wideEnabled"),  # Front wide road, unmirrored.
+  "road": ("road_annotation", "road_enabled", "roadAnnotation", "roadEnabled"),  # Main narrow road, unmirrored.
+}
+LANES = tuple(LANE_FIELDS)
+
+
 @dataclass(frozen=True)
 class Preferences:
   enabled: bool = False  # Master switch from Tweaks; a camera also needs its own switch and regions.
   annotation: Annotation | None = None  # Cabin camera regions.
   confidence: float = 0.85
   smooth_seconds: float = 0.3
-  wide_annotation: Annotation | None = None  # Front wide road camera regions; version 3 only.
+  wide_annotation: Annotation | None = None  # Front wide road camera regions; version 3 and later.
   # Per-camera switches from setup. None follows the master switch, which is how version 2 settings read.
   cabin_enabled: bool | None = None
   wide_enabled: bool | None = None
+  road_annotation: Annotation | None = None  # Main road camera regions; version 4 only.
+  road_enabled: bool | None = None
+
+  def regions(self, lane: str) -> Annotation | None:
+    return getattr(self, LANE_FIELDS[lane][0])
 
   def lane_flag(self, lane: str) -> bool:
     """This camera's own switch, ignoring the master: what setup shows."""
-    flag = self.wide_enabled if lane == "front" else self.cabin_enabled
+    flag = getattr(self, LANE_FIELDS[lane][1])
     return self.enabled if flag is None else flag
 
   def lane_enabled(self, lane: str) -> bool:
     """A camera runs only when the master, its own switch, and its own regions are all on."""
-    regions = self.wide_annotation if lane == "front" else self.annotation
-    return self.enabled and self.lane_flag(lane) and regions is not None
+    return self.enabled and self.lane_flag(lane) and self.regions(lane) is not None
 
 
 @dataclass(frozen=True)
@@ -69,30 +82,40 @@ def decode(raw: bytes) -> Preferences | None:
   try:
     data = json.loads(raw, object_pairs_hook=_unique,
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")))
-    if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2, 3):
+    if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2, 3, 4):
       return None
+    version = data["version"]
     expected = {"version", "enabled", "annotation", "confidence", "smoothSeconds"}
-    if data["version"] == 3:
-      expected = expected | {"wideAnnotation", "cabinEnabled", "wideEnabled"}
+    if version >= 3:
+      expected |= {"wideAnnotation", "cabinEnabled", "wideEnabled"}
+    if version == 4:
+      expected |= {"roadAnnotation", "roadEnabled"}
     if set(data) != expected or type(data["enabled"]) is not bool:
       return None
     confidence, smooth = data["confidence"], data["smoothSeconds"]
     if type(confidence) not in (int, float) or type(smooth) not in (int, float) or not math.isfinite(confidence) or \
        not math.isfinite(smooth) or not 0.2 <= confidence <= 1.0 or not 0.01 <= smooth <= 0.5:
       return None
-    if data["version"] == 1:
+    if version == 1:
       confidence, smooth = Preferences().confidence, Preferences().smooth_seconds
-    cabin = _annotation(data["annotation"])
-    if data["version"] == 3:
-      wide = _annotation(data["wideAnnotation"])
-      cabin_enabled, wide_enabled = data["cabinEnabled"], data["wideEnabled"]
-      if type(cabin_enabled) is not bool or type(wide_enabled) is not bool:
+    fields: dict[str, Any] = {"enabled": data["enabled"], "annotation": _annotation(data["annotation"]),
+                              "confidence": float(confidence), "smooth_seconds": float(smooth)}
+    # Version 2 had one switch, which follows the master; later versions store each camera's own switch.
+    if version >= 3:
+      fields["cabin_enabled"], fields["wide_enabled"] = data["cabinEnabled"], data["wideEnabled"]
+      fields["wide_annotation"] = _annotation(data["wideAnnotation"])
+    if version == 4:
+      fields["road_enabled"] = data["roadEnabled"]
+      fields["road_annotation"] = _annotation(data["roadAnnotation"])
+    for regions_attr, flag_attr, _, _ in LANE_FIELDS.values():
+      flag = fields.get(flag_attr)
+      if flag is not None and type(flag) is not bool:
         return None
-    else:
-      wide, cabin_enabled, wide_enabled = None, None, None  # Version 2 had one switch, which follows the master.
-    if (cabin_enabled and cabin is None) or (wide_enabled and wide is None) or (data["enabled"] and cabin is None and wide is None):
+      if flag and fields.get(regions_attr) is None:
+        return None  # A camera switched on with no regions cannot run.
+    if data["enabled"] and all(fields.get(LANE_FIELDS[lane][0]) is None for lane in LANES):
       return None
-    return Preferences(data["enabled"], cabin, float(confidence), float(smooth), wide, cabin_enabled, wide_enabled)
+    return Preferences(**fields)
   except (UnicodeDecodeError, ValueError, TypeError, OverflowError, RecursionError):
     return None
 
@@ -107,25 +130,37 @@ def _annotation(value: Any) -> Annotation | None:
 
 def encode(preferences: Preferences) -> bytes:
   if type(preferences) is not Preferences or type(preferences.enabled) is not bool or \
-     preferences.cabin_enabled not in (None, True, False) or preferences.wide_enabled not in (None, True, False) or \
-     (preferences.lane_flag("cabin") and preferences.annotation is None and preferences.cabin_enabled is True) or \
-     (preferences.lane_flag("front") and preferences.wide_annotation is None and preferences.wide_enabled is True) or \
-     (preferences.enabled and preferences.annotation is None and preferences.wide_annotation is None) or \
-     type(preferences.confidence) not in (int, float) or \
-     type(preferences.smooth_seconds) not in (int, float) or not math.isfinite(preferences.confidence) or \
-     not math.isfinite(preferences.smooth_seconds) or not 0.2 <= preferences.confidence <= 1.0 or \
-     not 0.01 <= preferences.smooth_seconds <= 0.5:
+     type(preferences.confidence) not in (int, float) or type(preferences.smooth_seconds) not in (int, float) or \
+     not math.isfinite(preferences.confidence) or not math.isfinite(preferences.smooth_seconds) or \
+     not 0.2 <= preferences.confidence <= 1.0 or not 0.01 <= preferences.smooth_seconds <= 0.5:
     raise ValueError("Invalid V-ASM preferences")
-  annotation = json.loads(encode_annotation(preferences.annotation)) if preferences.annotation is not None else None
-  payload = {"version": 2, "enabled": preferences.enabled, "annotation": annotation,
+  for lane in LANES:
+    flag = getattr(preferences, LANE_FIELDS[lane][1])
+    if flag not in (None, True, False) or (flag is True and preferences.regions(lane) is None):
+      raise ValueError("Invalid V-ASM preferences")
+  if preferences.enabled and all(preferences.regions(lane) is None for lane in LANES):
+    raise ValueError("Invalid V-ASM preferences")
+
+  def regions_json(lane: str):
+    regions = preferences.regions(lane)
+    return json.loads(encode_annotation(regions)) if regions is not None else None
+
+  payload = {"version": 2, "enabled": preferences.enabled, "annotation": regions_json("cabin"),
              "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds}
-  # Settings that fit the version 2 shape keep its exact bytes; anything else needs version 3.
   # Store each camera's own switch, even while the master is off, so turning the master back on restores it.
-  cabin_on = preferences.lane_flag("cabin") and preferences.annotation is not None
-  wide_on = preferences.lane_flag("front") and preferences.wide_annotation is not None
-  if preferences.wide_annotation is not None or wide_on or cabin_on != preferences.enabled:
-    wide = json.loads(encode_annotation(preferences.wide_annotation)) if preferences.wide_annotation is not None else None
-    payload = {**payload, "version": 3, "wideAnnotation": wide, "cabinEnabled": cabin_on, "wideEnabled": wide_on}
+  on = {lane: preferences.lane_flag(lane) and preferences.regions(lane) is not None for lane in LANES}
+  # Settings that fit an older shape keep its exact bytes: version 2 (cabin), 3 (+front), 4 (+road).
+  if preferences.road_annotation is not None or on["road"] or preferences.road_enabled is not None:
+    version = 4
+  elif preferences.wide_annotation is not None or on["front"] or on["cabin"] != preferences.enabled:
+    version = 3
+  else:
+    version = 2
+  if version >= 3:
+    payload |= {"version": version, "wideAnnotation": regions_json("front"), "cabinEnabled": on["cabin"],
+                "wideEnabled": on["front"]}
+  if version == 4:
+    payload |= {"roadAnnotation": regions_json("road"), "roadEnabled": on["road"]}
   raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
   if len(raw) > MAX_BYTES:
     raise ValueError("Oversized V-ASM preferences")
