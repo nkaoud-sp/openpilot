@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
+from openpilot.starpilot.spot_monitor.display import debug_shown, indicators_shown, set_debug_shown, set_indicators_shown
 from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -120,6 +121,18 @@ class TweaksLayout(Widget):
       callback=self._on_vasm_toggled,
       enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
     )
+    self._vasm_show_indicators = toggle_item_sp(
+      title=lambda: tr("Show V-ASM Indicators"),
+      description=lambda: tr("Blue halos, green and magenta edge bars, and confidence labels. Warnings are unaffected."),
+      initial_state=True,
+      callback=lambda enabled: set_indicators_shown(ui_state.params, enabled),
+    )
+    self._vasm_show_debug = toggle_item_sp(
+      title=lambda: tr("Show V-ASM Debug Status"),
+      description=lambda: tr("Status lines on the driving screen: setting, process, messages, and runtime per camera."),
+      initial_state=True,
+      callback=lambda enabled: set_debug_shown(ui_state.params, enabled),
+    )
     self._vasm_setup_button = button_item_sp(
       title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
       description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
@@ -143,6 +156,8 @@ class TweaksLayout(Widget):
       self._reverse_cruise,
       self._hide_lead_chevron,
       self._vasm_toggle,
+      self._vasm_show_indicators,
+      self._vasm_show_debug,
       self._use_c4_ui,
       self._auto_lock_button,
     ]
@@ -198,6 +213,8 @@ class TweaksLayout(Widget):
     self._vasm_refresh_s = now
     self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
     self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
+    self._vasm_show_indicators.action_item.set_state(indicators_shown(ui_state.params))
+    self._vasm_show_debug.action_item.set_state(debug_shown(ui_state.params))
 
   @staticmethod
   def _on_use_c4_ui(state: bool):

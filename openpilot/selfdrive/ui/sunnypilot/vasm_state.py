@@ -2,6 +2,7 @@
 import time
 
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
+from openpilot.starpilot.spot_monitor.display import debug_shown, indicators_shown
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 
@@ -24,11 +25,15 @@ class VASMState:
     self.road_right = False
     self.road_sides = {'left': None, 'right': None}
     self.status_lines: list[str] = []
+    self.show_indicators = True  # Labels and edge/halo indicators.
+    self.show_debug = True  # Status lines.
 
   def _refresh_settings(self, params, now_ns: int) -> None:
     if now_ns - self._refresh_ns < REFRESH_NS:
       return
     self._refresh_ns = now_ns
+    self.show_indicators = indicators_shown(params)
+    self.show_debug = debug_shown(params)
     saved = read_preferences(params)
     if not (saved.readable and saved.valid):
       self.prefs_state, self._fingerprint = "invalid", ""

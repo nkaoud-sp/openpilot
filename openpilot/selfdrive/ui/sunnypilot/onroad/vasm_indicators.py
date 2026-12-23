@@ -24,6 +24,8 @@ class VASMIndicators:
     self._sides = {'left': None, 'right': None}
     self._front_sides = {'left': None, 'right': None}
     self._road_sides = {'left': None, 'right': None}
+    self._show_indicators = True
+    self._show_debug = True
     self._status_lines: list[str] = []
 
   def update(self, vasm) -> None:
@@ -31,6 +33,8 @@ class VASMIndicators:
     self._sides = dict(vasm.sides)
     self._front_sides = dict(vasm.front_sides)
     self._road_sides = dict(vasm.road_sides)
+    self._show_indicators = vasm.show_indicators
+    self._show_debug = vasm.show_debug
     self._status_lines = list(vasm.status_lines)
 
   def _draw_text(self, text: str, size: int, pos: tuple[float, float], color: rl.Color) -> None:
@@ -51,6 +55,15 @@ class VASMIndicators:
     self._draw_text(text, LABEL_SIZE, (x, pos[1]), color)
 
   def render(self, rect: rl.Rectangle) -> None:
+    if not self._show_indicators and not self._show_debug:
+      return
+    if self._show_indicators:
+      self._render_labels(rect)
+    if self._show_debug:
+      for i, line in enumerate(self._status_lines):
+        self._draw_text(line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET + i * STATUS_LINE_GAP), WHITE)
+
+  def _render_labels(self, rect: rl.Rectangle) -> None:
     label_y = rect.y + LABEL_Y_OFFSET
     self._draw_label('left', (rect.x + MARGIN_X, label_y))
     self._draw_label('right', (0, label_y), right_edge=rect.x + rect.width - MARGIN_X)
@@ -60,5 +73,3 @@ class VASMIndicators:
     road_y = front_y + LABEL_SIZE + 10  # Narrow road camera readout, under the front labels.
     self._draw_label('left', (rect.x + MARGIN_X, road_y), prefix_tag='N')
     self._draw_label('right', (0, road_y), right_edge=rect.x + rect.width - MARGIN_X, prefix_tag='N')
-    for i, line in enumerate(self._status_lines):
-      self._draw_text(line, STATUS_SIZE, (rect.x + MARGIN_X, rect.y + STATUS_Y_OFFSET + i * STATUS_LINE_GAP), WHITE)
