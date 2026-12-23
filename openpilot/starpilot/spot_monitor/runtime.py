@@ -40,6 +40,11 @@ HEALTH_INTERVAL_NS = 60_000_000_000
 MAX_BUFFER_BYTES = 32 * 1024 * 1024
 
 
+def busy_percent(inference_duration_ns: int) -> int:
+  """One lane's inference as a share of its 10 Hz frame budget: under 100 keeps up; over 100 falls behind."""
+  return round(100 * max(0, inference_duration_ns) / BASE_INTERVAL_NS)
+
+
 def _post_completion_interval_ns(base_interval_ns: int, inference_duration_ns: int) -> int:
   """Keep healthy cadence; increase the wait from 1x at 400 ms to 4x at 500 ms."""
   ramp_ns = SOURCE_TTL_NS - BACKOFF_START_NS
@@ -501,7 +506,7 @@ class VASMRuntime:
         self.side_frame_id[camera_side], self.side_eof_boot_ns[camera_side] = frame_id, eof_boot_ns
       state = self.policy.state(source_mono_ns / 1e9)
       self.status = "valid"
-      self.runtime_state = "valid"
+      self.runtime_state = f"valid, busy {busy_percent(inference_duration_ns)}%"
       self.sequence += 1
       observation = self._observation("valid", after[0], after[1], eof_boot_ns, frame_id, side, state)
       self._send(observation)
