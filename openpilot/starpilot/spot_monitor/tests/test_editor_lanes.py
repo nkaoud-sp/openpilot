@@ -35,10 +35,11 @@ def test_cabin_save_keeps_the_front_regions():
 
 
 def test_front_only_can_be_enabled():
-  prefs = _front_draft_with_points(Preferences()).preferences(1928, 1208)
+  prefs = _front_draft_with_points(Preferences(enabled=True)).preferences(1928, 1208)
   draft = AnnotationDraft(prefs, lane="front")
   draft.enabled = True
-  assert draft.preferences(1928, 1208).enabled
+  saved = draft.preferences(1928, 1208)
+  assert saved.wide_enabled and saved.lane_enabled("front")
 
 
 def test_enabling_with_no_regions_on_either_camera_is_refused():

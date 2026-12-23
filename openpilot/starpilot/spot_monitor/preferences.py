@@ -19,11 +19,24 @@ DEFAULT_REGIONS_PATH = Path(__file__).with_name("default_regions.json")
 
 @dataclass(frozen=True)
 class Preferences:
-  enabled: bool = False
+  enabled: bool = False  # Master switch from Tweaks; a camera also needs its own switch and regions.
   annotation: Annotation | None = None  # Cabin camera regions.
   confidence: float = 0.85
   smooth_seconds: float = 0.3
   wide_annotation: Annotation | None = None  # Front wide road camera regions; version 3 only.
+  # Per-camera switches from setup. None follows the master switch, which is how version 2 settings read.
+  cabin_enabled: bool | None = None
+  wide_enabled: bool | None = None
+
+  def lane_flag(self, lane: str) -> bool:
+    """This camera's own switch, ignoring the master: what setup shows."""
+    flag = self.wide_enabled if lane == "front" else self.cabin_enabled
+    return self.enabled if flag is None else flag
+
+  def lane_enabled(self, lane: str) -> bool:
+    """A camera runs only when the master, its own switch, and its own regions are all on."""
+    regions = self.wide_annotation if lane == "front" else self.annotation
+    return self.enabled and self.lane_flag(lane) and regions is not None
 
 
 @dataclass(frozen=True)
@@ -60,7 +73,7 @@ def decode(raw: bytes) -> Preferences | None:
       return None
     expected = {"version", "enabled", "annotation", "confidence", "smoothSeconds"}
     if data["version"] == 3:
-      expected = expected | {"wideAnnotation"}
+      expected = expected | {"wideAnnotation", "cabinEnabled", "wideEnabled"}
     if set(data) != expected or type(data["enabled"]) is not bool:
       return None
     confidence, smooth = data["confidence"], data["smoothSeconds"]
@@ -70,10 +83,16 @@ def decode(raw: bytes) -> Preferences | None:
     if data["version"] == 1:
       confidence, smooth = Preferences().confidence, Preferences().smooth_seconds
     cabin = _annotation(data["annotation"])
-    wide = _annotation(data["wideAnnotation"]) if data["version"] == 3 else None
-    if data["enabled"] and cabin is None and wide is None:
+    if data["version"] == 3:
+      wide = _annotation(data["wideAnnotation"])
+      cabin_enabled, wide_enabled = data["cabinEnabled"], data["wideEnabled"]
+      if type(cabin_enabled) is not bool or type(wide_enabled) is not bool:
+        return None
+    else:
+      wide, cabin_enabled, wide_enabled = None, None, None  # Version 2 had one switch, which follows the master.
+    if (cabin_enabled and cabin is None) or (wide_enabled and wide is None) or (data["enabled"] and cabin is None and wide is None):
       return None
-    return Preferences(data["enabled"], cabin, float(confidence), float(smooth), wide)
+    return Preferences(data["enabled"], cabin, float(confidence), float(smooth), wide, cabin_enabled, wide_enabled)
   except (UnicodeDecodeError, ValueError, TypeError, OverflowError, RecursionError):
     return None
 
@@ -88,6 +107,9 @@ def _annotation(value: Any) -> Annotation | None:
 
 def encode(preferences: Preferences) -> bytes:
   if type(preferences) is not Preferences or type(preferences.enabled) is not bool or \
+     preferences.cabin_enabled not in (None, True, False) or preferences.wide_enabled not in (None, True, False) or \
+     (preferences.lane_flag("cabin") and preferences.annotation is None and preferences.cabin_enabled is True) or \
+     (preferences.lane_flag("front") and preferences.wide_annotation is None and preferences.wide_enabled is True) or \
      (preferences.enabled and preferences.annotation is None and preferences.wide_annotation is None) or \
      type(preferences.confidence) not in (int, float) or \
      type(preferences.smooth_seconds) not in (int, float) or not math.isfinite(preferences.confidence) or \
@@ -97,8 +119,13 @@ def encode(preferences: Preferences) -> bytes:
   annotation = json.loads(encode_annotation(preferences.annotation)) if preferences.annotation is not None else None
   payload = {"version": 2, "enabled": preferences.enabled, "annotation": annotation,
              "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds}
-  if preferences.wide_annotation is not None:  # Cabin-only settings keep the exact version 2 bytes.
-    payload = {**payload, "version": 3, "wideAnnotation": json.loads(encode_annotation(preferences.wide_annotation))}
+  # Settings that fit the version 2 shape keep its exact bytes; anything else needs version 3.
+  # Store each camera's own switch, even while the master is off, so turning the master back on restores it.
+  cabin_on = preferences.lane_flag("cabin") and preferences.annotation is not None
+  wide_on = preferences.lane_flag("front") and preferences.wide_annotation is not None
+  if preferences.wide_annotation is not None or wide_on or cabin_on != preferences.enabled:
+    wide = json.loads(encode_annotation(preferences.wide_annotation)) if preferences.wide_annotation is not None else None
+    payload = {**payload, "version": 3, "wideAnnotation": wide, "cabinEnabled": cabin_on, "wideEnabled": wide_on}
   raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
   if len(raw) > MAX_BYTES:
     raise ValueError("Oversized V-ASM preferences")

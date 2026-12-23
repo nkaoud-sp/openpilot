@@ -17,12 +17,15 @@ def test_wide_annotation_round_trips_as_version_3():
   prefs = Preferences(enabled=True, annotation=default_annotation(), wide_annotation=default_annotation())
   raw = encode(prefs)
   assert json.loads(raw)["version"] == 3
-  assert decode(raw) == prefs
+  back = decode(raw)
+  assert back.lane_enabled("cabin") and back.lane_enabled("front")
+  assert back.annotation == prefs.annotation and back.wide_annotation == prefs.wide_annotation
 
 
 def test_front_only_settings_can_be_enabled():
   prefs = Preferences(enabled=True, annotation=None, wide_annotation=default_annotation())
-  assert decode(encode(prefs)) == prefs
+  back = decode(encode(prefs))
+  assert back.lane_enabled("front") and not back.lane_enabled("cabin")
 
 
 def test_enabling_with_no_regions_at_all_is_refused():

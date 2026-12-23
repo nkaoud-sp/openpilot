@@ -352,7 +352,7 @@ class VASMRuntime:
   def _settings_current(self) -> bool:
     current = read_preferences(self.params)
     return (current.readable and current.valid and current.raw is not None and
-            current.raw == self.saved.raw and current.preferences.enabled)
+            current.raw == self.saved.raw and current.preferences.lane_enabled(self.lane))
 
   def _refresh_settings(self, now_ns: int) -> None:
     if now_ns - self.settings_read_ns < SETTINGS_REFRESH_NS:
@@ -378,10 +378,10 @@ class VASMRuntime:
     now_ns = self.mono_clock()
     self._refresh_settings(now_ns)
     active = (self.saved.readable and self.saved.valid and
-              self.saved.preferences.enabled and self._annotation() is not None and self.model_path is not None)
+              self.saved.preferences.lane_enabled(self.lane) and self.model_path is not None)
     if not active:
       self._reset("disabled", now_ns, reason="settings_or_model_path",
-                  readable=self.saved.readable, valid=self.saved.valid, enabled=self.saved.preferences.enabled,
+                  readable=self.saved.readable, valid=self.saved.valid, enabled=self.saved.preferences.lane_enabled(self.lane),
                   configured=self._annotation() is not None, model_path=str(self.model_path))
       return None
     try:

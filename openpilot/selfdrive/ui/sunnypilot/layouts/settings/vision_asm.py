@@ -45,8 +45,8 @@ class VisionASMSetup(Widget):
 
   def _intro(self) -> str:
     if self.lane == "front":
-      return "Tap around the front corner windows (3-32 points). Left/right are as seen on screen, not mirrored."
-    return "Tap around the visible side window (3-32 points). Left/right refer to this mirrored preview."
+      return "Tap the front corner windows (3-32 points). Not mirrored. Enable switch is for this camera."
+    return "Tap the side window (3-32 points). Mirrored preview. Enable switch is for this camera."
 
   def show_event(self):
     self.saved = read_preferences(ui_state.params)
@@ -87,7 +87,7 @@ class VisionASMSetup(Widget):
       self.image_rect = rl.Rectangle(0, 0, 0, 0)
       gui_label(self.camera_rect, f"Waiting for {self.lane} camera", font_size=40, alignment=TextAlignment.CENTER)
     labels = [f"{'* ' if self.side == 'left' else ''}Left window", f"{'* ' if self.side == 'right' else ''}Right window",
-              "Undo", "Clear side", "Clear both", f"Enabled: {'On' if self.draft.enabled else 'Off'}",
+              "Undo", "Clear side", "Clear both", f"{'Front' if self.lane == 'front' else 'Cabin'}: {'On' if self.draft.enabled else 'Off'}",
               f"Confidence: {self.draft.confidence:.2f}", f"Confirm: {self.draft.confirmation:.2f}s", "Save", "Close",
               "Load preset", f"Camera: {'Front' if self.lane == 'front' else 'Cabin'}"]
     self.buttons = []

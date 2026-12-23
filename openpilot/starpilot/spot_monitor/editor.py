@@ -15,7 +15,10 @@ class AnnotationDraft:
     if lane not in LANES:
       raise ValueError("Unknown V-ASM camera")
     self.lane = lane
-    self.enabled = preferences.enabled
+    # This camera's own switch; the master switch and the other camera's switch are carried through unchanged.
+    self.enabled = preferences.lane_flag(lane)
+    self._master = preferences.enabled
+    self._other_enabled = preferences.lane_flag("front" if lane == "cabin" else "cabin")
     self.confidence = preferences.confidence
     self.confirmation = preferences.smooth_seconds
     self.points = {"left": [], "right": []}
@@ -43,6 +46,10 @@ class AnnotationDraft:
           data[f"poly_{camera}"] = [[x * width, y * height] for x, y in self.points[display]]
       annotation = decode_annotation(json.dumps(data))
     cabin, wide = (annotation, self._other) if self.lane == "cabin" else (self._other, annotation)
-    if self.enabled and cabin is None and wide is None:
-      raise ValueError("Draw at least one window region before enabling")
-    return Preferences(self.enabled, cabin, self.confidence, self.confirmation, wide)
+    if self.enabled and annotation is None:
+      raise ValueError("Draw this camera's window regions before enabling it")
+    cabin_enabled, wide_enabled = (self.enabled, self._other_enabled) if self.lane == "cabin" else (self._other_enabled, self.enabled)
+    cabin_enabled, wide_enabled = bool(cabin_enabled), bool(wide_enabled)
+    return Preferences(enabled=self._master, annotation=cabin, confidence=self.confidence,
+                       smooth_seconds=self.confirmation, wide_annotation=wide,
+                       cabin_enabled=cabin_enabled, wide_enabled=wide_enabled)
