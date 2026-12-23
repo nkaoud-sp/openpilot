@@ -20,9 +20,10 @@ DEFAULT_REGIONS_PATH = Path(__file__).with_name("default_regions.json")
 @dataclass(frozen=True)
 class Preferences:
   enabled: bool = False
-  annotation: Annotation | None = None
+  annotation: Annotation | None = None  # Cabin camera regions.
   confidence: float = 0.85
   smooth_seconds: float = 0.3
+  wide_annotation: Annotation | None = None  # Front wide road camera regions; version 3 only.
 
 
 @dataclass(frozen=True)
@@ -55,9 +56,12 @@ def decode(raw: bytes) -> Preferences | None:
   try:
     data = json.loads(raw, object_pairs_hook=_unique,
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")))
-    if type(data) is not dict or set(data) != {"version", "enabled", "annotation", "confidence", "smoothSeconds"}:
+    if type(data) is not dict or type(data.get("version")) is not int or data["version"] not in (1, 2, 3):
       return None
-    if type(data["version"]) is not int or data["version"] not in (1, 2) or type(data["enabled"]) is not bool:
+    expected = {"version", "enabled", "annotation", "confidence", "smoothSeconds"}
+    if data["version"] == 3:
+      expected = expected | {"wideAnnotation"}
+    if set(data) != expected or type(data["enabled"]) is not bool:
       return None
     confidence, smooth = data["confidence"], data["smoothSeconds"]
     if type(confidence) not in (int, float) or type(smooth) not in (int, float) or not math.isfinite(confidence) or \
@@ -65,28 +69,37 @@ def decode(raw: bytes) -> Preferences | None:
       return None
     if data["version"] == 1:
       confidence, smooth = Preferences().confidence, Preferences().smooth_seconds
-    annotation = data["annotation"]
-    if annotation is None:
-      return Preferences(False, None, float(confidence), float(smooth)) if not data["enabled"] else None
-    if type(annotation) is not dict:
+    cabin = _annotation(data["annotation"])
+    wide = _annotation(data["wideAnnotation"]) if data["version"] == 3 else None
+    if data["enabled"] and cabin is None and wide is None:
       return None
-    annotation_raw = json.dumps(annotation, separators=(",", ":"), allow_nan=False).encode()
-    return Preferences(data["enabled"], decode_annotation(annotation_raw), float(confidence), float(smooth))
+    return Preferences(data["enabled"], cabin, float(confidence), float(smooth), wide)
   except (UnicodeDecodeError, ValueError, TypeError, OverflowError, RecursionError):
     return None
 
 
+def _annotation(value: Any) -> Annotation | None:
+  if value is None:
+    return None
+  if type(value) is not dict:
+    raise ValueError("Invalid V-ASM annotation")
+  return decode_annotation(json.dumps(value, separators=(",", ":"), allow_nan=False).encode())
+
+
 def encode(preferences: Preferences) -> bytes:
   if type(preferences) is not Preferences or type(preferences.enabled) is not bool or \
-     (preferences.enabled and preferences.annotation is None) or type(preferences.confidence) not in (int, float) or \
+     (preferences.enabled and preferences.annotation is None and preferences.wide_annotation is None) or \
+     type(preferences.confidence) not in (int, float) or \
      type(preferences.smooth_seconds) not in (int, float) or not math.isfinite(preferences.confidence) or \
      not math.isfinite(preferences.smooth_seconds) or not 0.2 <= preferences.confidence <= 1.0 or \
      not 0.01 <= preferences.smooth_seconds <= 0.5:
     raise ValueError("Invalid V-ASM preferences")
   annotation = json.loads(encode_annotation(preferences.annotation)) if preferences.annotation is not None else None
-  raw = json.dumps({"version": 2, "enabled": preferences.enabled, "annotation": annotation,
-                    "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds},
-                   sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+  payload = {"version": 2, "enabled": preferences.enabled, "annotation": annotation,
+             "confidence": preferences.confidence, "smoothSeconds": preferences.smooth_seconds}
+  if preferences.wide_annotation is not None:  # Cabin-only settings keep the exact version 2 bytes.
+    payload = {**payload, "version": 3, "wideAnnotation": json.loads(encode_annotation(preferences.wide_annotation))}
+  raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
   if len(raw) > MAX_BYTES:
     raise ValueError("Oversized V-ASM preferences")
   return raw
