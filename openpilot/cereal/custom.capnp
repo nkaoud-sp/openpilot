@@ -502,6 +502,8 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
   # It retains the original 1/m meaning; V-ASM never populates it.
   desiredCurvature @0 :Float32;
   observation @1 :Observation;
+  # Front wide road camera, unmirrored; absent unless that lane has published.
+  wideObservation @2 :Observation;
 
   struct Observation {
     version @0 :UInt16;

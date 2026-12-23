@@ -66,10 +66,16 @@ def _side(value, *, event_frame_id: int, event_eof_boot_ns: int,
   return CameraSide(status, confidence, bool(value.warning), frame_id, eof, observed, expires)
 
 
+def _message_time_ok(log_mono: int, observed_mono: int) -> bool:
+  """One message carries both lanes, so its time may be up to the admission window after either lane's observation."""
+  return type(log_mono) is int and 0 <= log_mono - observed_mono <= CAMERA_ADMISSION_NS
+
+
 class ObservationReader:
   """One high-water per process session; old camera samples never renew a hold."""
 
-  def __init__(self) -> None:
+  def __init__(self, field: str = "observation") -> None:
+    self._field = field  # Which SpotMonitorState observation this lane reads.
     self._session = ""
     self._sequence = 0
     self._observed_mono_ns = 0
@@ -126,7 +132,7 @@ class ObservationReader:
     try:
       if event.which() != "spotMonitorState":
         return self.current
-      wire = event.spotMonitorState.observation
+      wire = getattr(event.spotMonitorState, self._field)
       if int(wire.version) != 1:  # Old @136 curvature-only logs have version 0.
         return self.current
       session = str(wire.producerSessionId)
@@ -139,7 +145,7 @@ class ObservationReader:
       # Event. Accept only a current, source-stamped reset, retiring the old
       # session so delayed old valid packets cannot re-arm a visual warning.
       if sequence == 0 and not event.valid:
-        if event.logMonoTime != observed_mono or observed_mono > now_mono_ns or \
+        if not _message_time_ok(event.logMonoTime, observed_mono) or observed_mono > now_mono_ns or \
            now_mono_ns - observed_mono > CAMERA_ADMISSION_NS:
           self._clear()
           return self.current
@@ -158,7 +164,7 @@ class ObservationReader:
          (session == self._session and sequence <= self._sequence) or \
          (session != self._session and observed_mono <= self._observed_mono_ns):
         return self.current  # Older packets cannot clear or renew a newer state.
-      if event.logMonoTime != observed_mono or not event.valid:
+      if not _message_time_ok(event.logMonoTime, observed_mono) or not event.valid:
         self._clear()
         return self.current
       observed_boot = int(wire.observedBootTime)

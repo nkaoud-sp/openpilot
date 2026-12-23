@@ -193,12 +193,14 @@ class WarningState:
 
 
 class WarningPolicy:
-  def __init__(self, *, threshold: float = 0.85, smooth_seconds: float = 0.3):
+  def __init__(self, *, threshold: float = 0.85, smooth_seconds: float = 0.3, mirrored: bool = True):
     if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0.2 <= threshold <= 1.0 or \
        type(smooth_seconds) not in (int, float) or not math.isfinite(smooth_seconds) or not 0.01 <= smooth_seconds <= 0.5:
       raise ValueError("Invalid V-ASM warning settings")
     self.threshold = float(threshold)
     self.smooth_seconds = float(smooth_seconds)
+    # The cabin camera is mirrored, so camera-left is display-right. The front wide view is not mirrored.
+    self.mirrored = bool(mirrored)
     self.reset()
 
   def reset(self) -> None:
@@ -247,6 +249,10 @@ class WarningPolicy:
     def fresh(side: str) -> bool:
       stamp = self.last_update[side]
       return stamp is not None and 0 <= now - stamp <= STATE_TIMEOUT_SECONDS
+    if not self.mirrored:
+      return WarningState(self.active["left"] and fresh("left"), self.active["right"] and fresh("right"),
+                          self.confidence["left"] if fresh("left") else 0.0,
+                          self.confidence["right"] if fresh("right") else 0.0)
     # Camera-left maps to display-right and vice versa.
     return WarningState(self.active["right"] and fresh("right"), self.active["left"] and fresh("left"),
                         self.confidence["right"] if fresh("right") else 0.0,

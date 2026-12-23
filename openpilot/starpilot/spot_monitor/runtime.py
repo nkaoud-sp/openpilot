@@ -47,6 +47,10 @@ def _post_completion_interval_ns(base_interval_ns: int, inference_duration_ns: i
   return base_interval_ns + base_interval_ns * (MAX_BACKOFF_FACTOR - 1) * slowdown_ns // ramp_ns
 
 
+LANE_CABIN = "cabin"
+LANE_FRONT = "front"
+
+
 @dataclass(frozen=True)
 class Observation:
   session: str
@@ -70,6 +74,7 @@ class Observation:
   left_source_mono_ns: int
   right_source_mono_ns: int
   runtime_state: str = ""
+  lane: str = LANE_CABIN
 
 
 @dataclass(frozen=True)
@@ -157,14 +162,36 @@ def copy_cabin_crops(frame: CabinFrame, regions, buffers: dict[str, np.ndarray])
   return crops
 
 
-def publish_observation(pm: Any, observation: Observation) -> None:
-  """Send the historical slot-10 compatible observation; never curvature."""
-  from openpilot.cereal import messaging
+class SpotMonitorPublisher:
+  """Publishes both lanes in one spotMonitorState message, keeping each lane's latest observation."""
 
+  def __init__(self, pm: Any):
+    self.pm = pm
+    self.latest: dict[str, Observation] = {}
+
+  def publish(self, observation: Observation) -> None:
+    from openpilot.cereal import messaging
+
+    self.latest[observation.lane] = observation
+    cabin, front = self.latest.get(LANE_CABIN), self.latest.get(LANE_FRONT)
+    lanes = [o for o in (cabin, front) if o is not None]
+    valid = any(o.status == "valid" and o.sequence > 0 for o in lanes)
+    event = messaging.new_message("spotMonitorState", valid=valid)
+    event.logMonoTime = max(o.observed_mono_ns for o in lanes)
+    if cabin is not None:
+      _write_observation(event.spotMonitorState.init("observation"), cabin)
+    if front is not None:
+      _write_observation(event.spotMonitorState.init("wideObservation"), front)
+    self.pm.send("spotMonitorState", event)
+
+
+def publish_observation(pm: Any, observation: Observation) -> None:
+  """Publish one lane's observation alone; the runtime uses SpotMonitorPublisher to publish both lanes together."""
+  SpotMonitorPublisher(pm).publish(observation)
+
+
+def _write_observation(wire: Any, observation: Observation) -> None:
   valid = observation.status == "valid" and observation.sequence > 0
-  event = messaging.new_message("spotMonitorState", valid=valid)
-  event.logMonoTime = observation.observed_mono_ns
-  wire = event.spotMonitorState.init("observation")
   wire.version = 1
   wire.producerSessionId = observation.session
   wire.sequence = observation.sequence
@@ -176,8 +203,9 @@ def publish_observation(pm: Any, observation: Observation) -> None:
   wire.sourceFrameId = observation.frame_id
   wire.sourceFrameEofBootTime = observation.camera_eof_boot_ns
   wire.validUntilBootTime = observation.camera_eof_boot_ns + SOURCE_TTL_NS if valid else 0
-  # Camera-left appears on display-right; opposite-side frames must not renew its expiry.
-  for display, camera in (("left", "right"), ("right", "left")):
+  # Cabin camera-left appears on display-right; the front wide view is unmirrored. Opposite-side frames must not renew expiry.
+  pairs = (("left", "right"), ("right", "left")) if observation.lane == LANE_CABIN else (("left", "left"), ("right", "right"))
+  for display, camera in pairs:
     side = getattr(wire, display)
     frame_id = getattr(observation, f"{camera}_frame_id")
     eof_ns = getattr(observation, f"{camera}_eof_boot_ns")
@@ -191,7 +219,6 @@ def publish_observation(pm: Any, observation: Observation) -> None:
     side.sourceFrameEofBootTime = eof_ns
     side.sourceObservedMonoTime = source_mono_ns
     side.validUntilBootTime = eof_ns + 3_000_000_000 if eof_ns > 0 else 0
-  pm.send("spotMonitorState", event)
 
 
 def cabin_client_factory(client_type: Any, stream_type: Any) -> Any:
@@ -199,11 +226,19 @@ def cabin_client_factory(client_type: Any, stream_type: Any) -> Any:
   return client_type("camerad", stream_type.VISION_STREAM_CABIN, True)
 
 
+def front_client_factory(client_type: Any, stream_type: Any) -> Any:
+  """Attach only to camerad's existing unmirrored front wide road stream; no camera startup."""
+  return client_type("camerad", stream_type.VISION_STREAM_WIDE_ROAD, True)
+
+
 class VASMRuntime:
   def __init__(self, params: Params, messages: Any, client_factory: Callable[[], Any], emit: Callable[[Observation], None],
                *, model_path: Path | None = None, mono_clock: Callable[[], int] = time.monotonic_ns,
                pair_clock: Callable[[], tuple[int, int] | None] = clock_pair_ns,
-               model_factory: Callable[[Path], VASMInference] = VASMInference):
+               model_factory: Callable[[Path], VASMInference] = VASMInference, lane: str = LANE_CABIN):
+    if lane not in (LANE_CABIN, LANE_FRONT):
+      raise ValueError("Unknown V-ASM lane")
+    self.lane = lane
     self.params, self.messages = params, messages
     self.client_factory, self.emit = client_factory, emit
     self.model_path = model_path
@@ -215,7 +250,7 @@ class VASMRuntime:
     self.inference_cores = LITTLE_CORES
     self.model: VASMInference | None = None
     self.last_model_attempt_ns = -MODEL_RETRY_NS
-    self.policy = WarningPolicy()
+    self.policy = WarningPolicy(mirrored=lane == LANE_CABIN)
     self.client = None
     self.last_pair_offset_ns: int | None = None
     self.last_frame_id = -1
@@ -300,7 +335,11 @@ class VASMRuntime:
                        float(state.display_right_confidence) if state else 0.0,
                        self.side_frame_id["left"], self.side_frame_id["right"],
                        self.side_eof_boot_ns["left"], self.side_eof_boot_ns["right"],
-                       self.last_side_mono_ns["left"], self.last_side_mono_ns["right"], self.runtime_state)
+                       self.last_side_mono_ns["left"], self.last_side_mono_ns["right"], self.runtime_state, self.lane)
+
+  def _annotation(self):
+    preferences = self.saved.preferences
+    return preferences.wide_annotation if self.lane == LANE_FRONT else preferences.annotation
 
   def _fresh_authority(self, now_ns: int) -> bool:
     return vision_drive_ready(self.messages, now_ns)
@@ -334,11 +373,11 @@ class VASMRuntime:
     now_ns = self.mono_clock()
     self._refresh_settings(now_ns)
     active = (self.saved.readable and self.saved.valid and
-              self.saved.preferences.enabled and self.saved.preferences.annotation is not None and self.model_path is not None)
+              self.saved.preferences.enabled and self._annotation() is not None and self.model_path is not None)
     if not active:
       self._reset("disabled", now_ns, reason="settings_or_model_path",
                   readable=self.saved.readable, valid=self.saved.valid, enabled=self.saved.preferences.enabled,
-                  configured=self.saved.preferences.annotation is not None, model_path=str(self.model_path))
+                  configured=self._annotation() is not None, model_path=str(self.model_path))
       return None
     try:
       if not self._fresh_authority(now_ns):
@@ -407,12 +446,12 @@ class VASMRuntime:
       self.last_pair_offset_ns = offset_ns
       self.last_eof_boot_ns, self.last_frame_id = eof_boot_ns, frame_id
       self.last_started_ns = now_ns
-      annotation = self.saved.preferences.annotation
+      annotation = self._annotation()
       width, height = frame.width, frame.height
       # Fresh and due: copy just the crops, then release the camera buffer before the DSP runs.
       crops = copy_cabin_crops(frame, capture_regions(annotation, width, height), self._crops)
       del frame
-      sides = self.saved.preferences.annotation.configured_sides
+      sides = annotation.configured_sides
       side = sides[0]  # Event discriminator; each side retains its own source fields.
       source_mono_ns = eof_boot_ns - offset_ns
       inference_started_ns = self.mono_clock()
@@ -449,7 +488,8 @@ class VASMRuntime:
       if self.policy.threshold != self.saved.preferences.confidence or \
          self.policy.smooth_seconds != self.saved.preferences.smooth_seconds:
         self.policy = WarningPolicy(threshold=self.saved.preferences.confidence,
-                                    smooth_seconds=self.saved.preferences.smooth_seconds)
+                                    smooth_seconds=self.saved.preferences.smooth_seconds,
+                                    mirrored=self.lane == LANE_CABIN)
       if set(scores) != set(sides):
         raise ValueError("Incomplete DSP side scores")
       for camera_side in sides:
@@ -503,18 +543,23 @@ def main() -> None:
   model_path = Path(path) if path and Path(path).is_absolute() else None
   messages = messaging.SubMaster(["deviceState", "carState"])
   pm = messaging.PubMaster(["spotMonitorState"])
-  runtime = VASMRuntime(Params(), messages,
-                        lambda: cabin_client_factory(VisionIpcClient, VisionStreamType),
-                        lambda observation: publish_observation(pm, observation), model_path=model_path)
+  publisher = SpotMonitorPublisher(pm)
+  cabin = VASMRuntime(Params(), messages, lambda: cabin_client_factory(VisionIpcClient, VisionStreamType),
+                      publisher.publish, model_path=model_path, lane=LANE_CABIN)
+  front = VASMRuntime(Params(), messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType),
+                      publisher.publish, model_path=model_path, lane=LANE_FRONT)
+  runtimes = (cabin, front)
   try:
     while not stop.is_set():
       started = time.monotonic()
-      runtime.tick()
-      runtime.heartbeat()
-      wait = FRAME_RETRY_SECONDS if runtime.waiting_for_frame else TICK_SECONDS - (time.monotonic() - started)
+      for runtime in runtimes:
+        runtime.tick()
+        runtime.heartbeat()
+      wait = FRAME_RETRY_SECONDS if any(r.waiting_for_frame for r in runtimes) else TICK_SECONDS - (time.monotonic() - started)
       stop.wait(max(0.0, wait))
   finally:
-    runtime.close()
+    for runtime in runtimes:
+      runtime.close()
     for number, handler in previous.items():
       signal.signal(number, handler)
 
