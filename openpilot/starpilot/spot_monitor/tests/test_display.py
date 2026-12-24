@@ -1,5 +1,6 @@
-from openpilot.starpilot.spot_monitor.display import (HIDE_INDICATORS_KEY, debug_shown, indicators_shown, set_debug_shown,
-                                                      set_indicators_shown)
+from openpilot.starpilot.spot_monitor.display import (HIDE_CONFIDENCE_KEY, HIDE_INDICATORS_KEY, confidence_shown,
+                                                      debug_shown, indicators_shown, set_confidence_shown,
+                                                      set_debug_shown, set_indicators_shown)
 
 
 class FakeParams:
@@ -30,3 +31,11 @@ def test_showing_again_clears_the_hide_flag():
   set_debug_shown(params, False)
   set_debug_shown(params, True)
   assert debug_shown(params)
+
+
+def test_confidence_visibility_is_independent_from_edge_bars():
+  params = FakeParams()
+  set_indicators_shown(params, False)
+  set_confidence_shown(params, False)
+  assert params.values == {HIDE_INDICATORS_KEY: True, HIDE_CONFIDENCE_KEY: True}
+  assert not indicators_shown(params) and not confidence_shown(params)

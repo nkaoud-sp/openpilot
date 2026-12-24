@@ -24,7 +24,7 @@ class VASMIndicators:
     self._sides = {'left': None, 'right': None}
     self._front_sides = {'left': None, 'right': None}
     self._road_sides = {'left': None, 'right': None}
-    self._show_indicators = True
+    self._show_confidence = True
     self._show_debug = True
     self._status_lines: list[str] = []
 
@@ -33,7 +33,7 @@ class VASMIndicators:
     self._sides = dict(vasm.sides)
     self._front_sides = dict(vasm.front_sides)
     self._road_sides = dict(vasm.road_sides)
-    self._show_indicators = vasm.show_indicators
+    self._show_confidence = vasm.show_confidence
     self._show_debug = vasm.show_debug
     self._status_lines = list(vasm.status_lines)
 
@@ -55,9 +55,9 @@ class VASMIndicators:
     self._draw_text(text, LABEL_SIZE, (x, pos[1]), color)
 
   def render(self, rect: rl.Rectangle) -> None:
-    if not self._show_indicators and not self._show_debug:
+    if not self._show_confidence and not self._show_debug:
       return
-    if self._show_indicators:
+    if self._show_confidence:
       self._render_labels(rect)
     if self._show_debug:
       for i, line in enumerate(self._status_lines):

@@ -2,7 +2,7 @@
 import time
 
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
-from openpilot.starpilot.spot_monitor.display import debug_shown, feeds_shown, indicators_shown
+from openpilot.starpilot.spot_monitor.display import confidence_shown, debug_shown, feeds_shown, indicators_shown
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
 
@@ -25,7 +25,8 @@ class VASMState:
     self.road_right = False
     self.road_sides = {'left': None, 'right': None}
     self.status_lines: list[str] = []
-    self.show_indicators = True  # Labels and edge/halo indicators.
+    self.show_edge_bars = True
+    self.show_confidence = True
     self.show_debug = True  # Status lines.
     self.show_feeds = False  # Live detection feeds (opt-in).
     self.regions = {'cabin': None, 'front': None, 'road': None}  # Saved detection windows per camera.
@@ -34,7 +35,8 @@ class VASMState:
     if now_ns - self._refresh_ns < REFRESH_NS:
       return
     self._refresh_ns = now_ns
-    self.show_indicators = indicators_shown(params)
+    self.show_edge_bars = indicators_shown(params)
+    self.show_confidence = confidence_shown(params)
     self.show_debug = debug_shown(params)
     self.show_feeds = feeds_shown(params)
     saved = read_preferences(params)
