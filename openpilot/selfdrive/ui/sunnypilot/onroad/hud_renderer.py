@@ -39,7 +39,9 @@ class HudRendererSP(HudRenderer):
     self.smart_cruise_control_renderer = SmartCruiseControlRenderer()
     self.long_assist_indicators_renderer = LongAssistIndicatorsRenderer()
     self.turn_signal_controller = TurnSignalController()
-    self.blind_spot_indicators = BlindSpotIndicators()
+    # Delay texture loading until carState is available. This keeps the UI
+    # startup path independent of the optional BSM/V-ASM indicator assets.
+    self.blind_spot_indicators: BlindSpotIndicators | None = None
     self.vasm_indicators = VASMIndicators()
     self.detection_feeds = DetectionFeeds()
     self.circular_alerts_renderer = CircularAlertsRenderer()
@@ -55,6 +57,9 @@ class HudRendererSP(HudRenderer):
   def _update_state(self) -> None:
     if not ui_state.received_since_started("carState"):
       return
+
+    if self.blind_spot_indicators is None:
+      self.blind_spot_indicators = BlindSpotIndicators()
 
     if ui_state.CP_SP is not None:
       self.pcm_cruise_speed = ui_state.CP_SP.pcmCruiseSpeed
@@ -155,7 +160,8 @@ class HudRendererSP(HudRenderer):
     self.smart_cruise_control_renderer.render(rect)
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)
-    self.blind_spot_indicators.render(rect)
+    if self.blind_spot_indicators is not None:
+      self.blind_spot_indicators.render(rect)
     self.vasm_indicators.render(rect)
     self.detection_feeds.render(rect)
     self.circular_alerts_renderer.render(rect)
