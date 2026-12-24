@@ -18,10 +18,19 @@ CAMERA_BAR_WIDTH = 14
 CAMERA_ALPHA = 0.75
 
 
+def _load_icon(*, flip: bool) -> rl.Texture | None:
+  try:
+    texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128, flip_x=flip)
+  except Exception:  # a missing or unreadable icon must not stop the HUD
+    return None
+  return texture if texture is not None and texture.width > 0 else None
+
+
 class BlindSpotIndicators:
   def __init__(self):
-    self._txt_blind_spot_left: rl.Texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128)
-    self._txt_blind_spot_right: rl.Texture = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 108, 128, flip_x=True)
+    # The icon may be missing or an unpulled LFS pointer. Then the amber car icon is skipped; the red edge bars still work.
+    self._txt_blind_spot_left = _load_icon(flip=False)
+    self._txt_blind_spot_right = _load_icon(flip=True)
 
     self._car_left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
     self._car_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
@@ -56,7 +65,8 @@ class BlindSpotIndicators:
     BLIND_SPOT_Y_OFFSET = 100  # Distance from top of screen
     y = int(rect.y + BLIND_SPOT_Y_OFFSET)
     left_x = int(rect.x + BLIND_SPOT_MARGIN_X)
-    right_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - self._txt_blind_spot_right.width)
+    right_width = self._txt_blind_spot_right.width if self._txt_blind_spot_right is not None else 0
+    right_x = int(rect.x + rect.width - BLIND_SPOT_MARGIN_X - right_width)
 
     self._draw_side(self._txt_blind_spot_left, left_x, y, self._car_left_filter, self._vasm_left_filter)
     self._draw_side(self._txt_blind_spot_right, right_x, y, self._car_right_filter, self._vasm_right_filter)
@@ -81,8 +91,8 @@ class BlindSpotIndicators:
       rl.draw_rectangle_rounded(bar, 0.5, 8, rl.Color(CAMERA_COLOR.r, CAMERA_COLOR.g, CAMERA_COLOR.b,
                                                       int(255 * CAMERA_ALPHA * filter_.x)))
 
-  def _draw_side(self, texture: rl.Texture, x: int, y: int, car: FirstOrderFilter, vasm: FirstOrderFilter) -> None:
+  def _draw_side(self, texture: rl.Texture | None, x: int, y: int, car: FirstOrderFilter, vasm: FirstOrderFilter) -> None:
     # The amber icon is reserved for the vehicle's BSM. Cabin V-ASM uses the
     # bottom red edge zone instead of sharing the icon position.
-    if ui_state.blindspot:
+    if ui_state.blindspot and texture is not None:
       self._draw(texture, x, y, car, CAR_COLOR)
