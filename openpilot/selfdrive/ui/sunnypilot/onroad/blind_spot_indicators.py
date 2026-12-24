@@ -43,7 +43,7 @@ class BlindSpotIndicators:
     CS = ui_state.sm['carState']
     self._car_left_filter.update(1.0 if CS.leftBlindspot else 0.0)
     self._car_right_filter.update(1.0 if CS.rightBlindspot else 0.0)
-    shown = ui_state.vasm.show_indicators  # The indicators sub-toggle hides every V-ASM halo and bar.
+    shown = ui_state.vasm.show_edge_bars  # The edge-bars sub-toggle hides every V-ASM halo and bar.
     self._vasm_left_filter.update(1.0 if shown and ui_state.vision_asm_left else 0.0)
     self._vasm_right_filter.update(1.0 if shown and ui_state.vision_asm_right else 0.0)
     self._front_left_filter.update(1.0 if shown and ui_state.vision_front_left else 0.0)
