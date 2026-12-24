@@ -207,10 +207,12 @@ class MultipleButtonActionSP(MultipleButtonAction):
 class ListItemSP(ListItem):
   def __init__(self, title: str | Callable[[], str] = "", icon: str | None = None, description: str | Callable[[], str] | None = None,
                description_visible: bool = False, callback: Callable | None = None,
-               action_item: ItemAction | None = None, inline: bool = True, title_color: rl.Color = style.ITEM_TEXT_COLOR):
+               action_item: ItemAction | None = None, inline: bool = True, title_color: rl.Color = style.ITEM_TEXT_COLOR,
+               child: bool = False):
     ListItem.__init__(self, title, icon, description, description_visible, callback, action_item=action_item)
     self.title_color = title_color
     self.inline = inline
+    self.child = child
     if not self.inline:
       self._rect.height += style.ITEM_BASE_HEIGHT/1.75
     self._right_value_source: str | Callable[[], str] | None = None
@@ -290,6 +292,13 @@ class ListItemSP(ListItem):
       return
 
     content_x = self._rect.x + style.ITEM_PADDING
+    if self.child:
+      # Make nested settings read as a group without changing their touch area.
+      guide_x = content_x + 18
+      guide_color = rl.Color(100, 100, 100, 255)
+      rl.draw_rectangle(int(guide_x), int(self._rect.y + 24), 4, int(self._rect.height - 48), guide_color)
+      rl.draw_rectangle(int(guide_x), int(self._rect.y + self._rect.height / 2), 42, 4, guide_color)
+      content_x += 60
     text_x = content_x
     left_action_item = isinstance(self.action_item, ToggleAction) or isinstance(self.action_item, SimpleButtonActionSP)
 
@@ -351,7 +360,9 @@ class ListItemSP(ListItem):
       if not self.inline and self.action_item:
         desc_y = self.action_item.rect.y + style.ITEM_DESC_V_OFFSET - style.ITEM_PADDING * 0.5
 
-      description_rect = rl.Rectangle(self._rect.x + style.ITEM_PADDING, desc_y, content_width, description_height)
+      description_x = self._rect.x + style.ITEM_PADDING + (60 if self.child else 0)
+      description_width = content_width - (60 if self.child else 0)
+      description_rect = rl.Rectangle(description_x, desc_y, description_width, description_height)
       self._html_renderer.render(description_rect)
 
 
@@ -362,9 +373,10 @@ def simple_button_item_sp(button_text: str | Callable[[], str], callback: Callab
 
 
 def toggle_item_sp(title: str | Callable[[], str], description: str | Callable[[], str] | None = None, initial_state: bool = False,
-                   callback: Callable | None = None, icon: str = "", enabled: bool | Callable[[], bool] = True, param: str | None = None) -> ListItemSP:
+                   callback: Callable | None = None, icon: str = "", enabled: bool | Callable[[], bool] = True, param: str | None = None,
+                   child: bool = False) -> ListItemSP:
   action = ToggleActionSP(initial_state=initial_state, enabled=enabled, callback=callback, param=param)
-  return ListItemSP(title=title, description=description, action_item=action, icon=icon)
+  return ListItemSP(title=title, description=description, action_item=action, icon=icon, child=child)
 
 
 def multiple_button_item_sp(title: str | Callable[[], str], description: str | Callable[[], str], buttons: Sequence[str | Callable[[], str]],
