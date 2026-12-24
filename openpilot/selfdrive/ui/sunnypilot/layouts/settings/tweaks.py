@@ -127,18 +127,21 @@ class TweaksLayout(Widget):
       description=lambda: tr("Blue halos, green and magenta edge bars, and confidence labels. Warnings are unaffected."),
       initial_state=True,
       callback=lambda enabled: set_indicators_shown(ui_state.params, enabled),
+      child=True,
     )
     self._vasm_show_debug = toggle_item_sp(
       title=lambda: tr("Show V-ASM Debug Status"),
       description=lambda: tr("Status lines on the driving screen: setting, process, messages, and runtime per camera."),
       initial_state=True,
       callback=lambda enabled: set_debug_shown(ui_state.params, enabled),
+      child=True,
     )
     self._vasm_show_feeds = toggle_item_sp(
       title=lambda: tr("Show V-ASM Detection Feeds"),
       description=lambda: tr("When a window detects a vehicle, show its live camera view in the screen corner until one second after it clears."),
       initial_state=False,
       callback=lambda enabled: set_feeds_shown(ui_state.params, enabled),
+      child=True,
     )
     self._vasm_setup_button = button_item_sp(
       title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
