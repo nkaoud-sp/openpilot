@@ -267,6 +267,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BlindSpot", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VASMPreferences", {PERSISTENT | DONT_LOG, JSON}},
     {"VASMHideIndicators", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the blue/green/magenta indicators.
+    {"VASMHideConfidence", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the V-ASM confidence readouts.
     {"VASMHideDebugStatus", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the V-ASM status lines.
     {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
 
