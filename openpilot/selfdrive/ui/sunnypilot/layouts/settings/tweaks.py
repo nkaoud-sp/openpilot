@@ -103,6 +103,12 @@ class TweaksLayout(Widget):
                             "Metrics below the chevron (Visuals > Display Metrics Below Chevron) are not affected."),
       param="HideLeadChevron",
     )
+    self._lane_position_indicator = toggle_item_sp(
+      title=lambda: tr("Lane Position Indicator"),
+      description=lambda: tr("Small on-screen indicator showing how many lanes are detected and which one you're in " +
+                            "(e.g. [□□■□]). The border colour reflects detection confidence: green = high, amber = medium, red = low."),
+      param="LanePositionIndicator",
+    )
     self._use_c4_ui = toggle_item_sp(
       title=lambda: tr("Use comma 4 Driving UI"),
       description=lambda: tr("Run the comma 4 interface on this device, scaled up to fill the screen. Settings then use the " +
@@ -173,6 +179,7 @@ class TweaksLayout(Widget):
       self._radar_only_lead,
       self._reverse_cruise,
       self._hide_lead_chevron,
+      self._lane_position_indicator,
       self._vasm_toggle,
       self._vasm_show_edge_bars,
       self._vasm_show_confidence,

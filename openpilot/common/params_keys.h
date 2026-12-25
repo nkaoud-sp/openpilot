@@ -199,6 +199,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OnroadScreenOffTimerMigrated", {PERSISTENT | BACKUP, STRING, "0.0"}},
     {"OnroadUploads", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"OffroadCanQueue", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BYTES}},
+    {"LanePositionIndicator", {PERSISTENT | BACKUP, BOOL, "0"}},  // on-screen lane-position indicator (squares + confidence border)
     {"ParkAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ParkDistance", {PERSISTENT | BACKUP, INT, "280"}},
     {"QuickBootToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
