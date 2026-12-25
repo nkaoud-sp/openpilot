@@ -58,6 +58,7 @@ class UIStateSP:
     self.model_runner_tinygrad: bool = False
     self.active_runner_tinygrad: bool = False
     self.blindspot: bool = False
+    self.lane_position_indicator: bool = False  # Set by update_params on a worker thread; draw may run first.
     self.vasm = VASMState()
     self.vision_asm_left = False  # Camera-based adjacent warning, display-left side.
     self.vision_asm_right = False
