@@ -246,6 +246,8 @@ class ListItemSP(ListItem):
       self._rect.height = self.get_item_height(self._font, content_width)
 
   def get_item_height(self, font: rl.Font, max_width: int) -> float:
+    if self.child:
+      max_width -= 60
     height = super().get_item_height(font, max_width)
 
     if self.description_visible:
@@ -262,6 +264,10 @@ class ListItemSP(ListItem):
   def get_right_item_rect(self, item_rect: rl.Rectangle) -> rl.Rectangle:
     if not self.action_item:
       return rl.Rectangle(0, 0, 0, 0)
+
+    if self.child and isinstance(self.action_item, ToggleAction):
+      return rl.Rectangle(item_rect.x + style.ITEM_PADDING + 60, item_rect.y,
+                          self.action_item.get_width_hint(), style.ITEM_BASE_HEIGHT)
 
     if not self.inline:
       text_size = measure_text_cached(self._font, self.title, style.ITEM_TEXT_FONT_SIZE)
@@ -353,7 +359,7 @@ class ListItemSP(ListItem):
 
     # Draw description if visible
     if self.description_visible:
-      content_width = int(self._rect.width - style.ITEM_PADDING * 2)
+      content_width = int(self._rect.width - style.ITEM_PADDING * 2 - (60 if self.child else 0))
       description_height = self._html_renderer.get_total_height(content_width)
 
       desc_y = self._rect.y + style.ITEM_DESC_V_OFFSET
@@ -361,7 +367,7 @@ class ListItemSP(ListItem):
         desc_y = self.action_item.rect.y + style.ITEM_DESC_V_OFFSET - style.ITEM_PADDING * 0.5
 
       description_x = self._rect.x + style.ITEM_PADDING + (60 if self.child else 0)
-      description_width = content_width - (60 if self.child else 0)
+      description_width = content_width
       description_rect = rl.Rectangle(description_x, desc_y, description_width, description_height)
       self._html_renderer.render(description_rect)
 
