@@ -162,6 +162,12 @@ class TweaksLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.AUTO_LOCK),
     )
+    self._lane_position_indicator = toggle_item_sp(
+      title=lambda: tr("Lane Position Indicator"),
+      description=lambda: tr("Show the detected lane count and your current lane on the driving screen. "
+                            "The border color reflects detection confidence."),
+      param="LanePositionIndicator",
+    )
 
     items = [
       self._dynamic_follow,
@@ -180,6 +186,7 @@ class TweaksLayout(Widget):
       self._vasm_show_feeds,
       self._use_c4_ui,
       self._auto_lock_button,
+      self._lane_position_indicator,
     ]
     if COMMA_HARDWARE and HARDWARE.get_device_type() == "tizi":
       items.insert(items.index(self._vasm_toggle) + 1, self._vasm_setup_button)

@@ -186,6 +186,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"IsDevelopmentBranch", {CLEAR_ON_MANAGER_START, BOOL}},
     {"IsReleaseSpBranch", {CLEAR_ON_MANAGER_START, BOOL}},
     {"LastGPSPositionFused", {PERSISTENT, STRING}},
+    {"LanePositionIndicator", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaunchAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaunchEagerness", {PERSISTENT | BACKUP, INT, "7"}},
     {"LeadDepartAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
