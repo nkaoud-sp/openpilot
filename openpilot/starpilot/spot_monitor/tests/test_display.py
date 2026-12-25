@@ -39,3 +39,14 @@ def test_confidence_visibility_is_independent_from_edge_bars():
   set_confidence_shown(params, False)
   assert params.values == {HIDE_INDICATORS_KEY: True, HIDE_CONFIDENCE_KEY: True}
   assert not indicators_shown(params) and not confidence_shown(params)
+
+
+def test_every_display_key_is_registered_in_params_keys():
+  # An unregistered key raises in Params, which stalls the UI every frame. Keep the header and display.py in step.
+  from pathlib import Path
+
+  from openpilot.starpilot.spot_monitor import display
+
+  header = (Path(__file__).resolve().parents[3] / "common" / "params_keys.h").read_text()
+  for key in (display.HIDE_INDICATORS_KEY, display.HIDE_CONFIDENCE_KEY, display.HIDE_DEBUG_KEY, display.FEEDS_KEY):
+    assert f'{{"{key}",' in header, key
