@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from unittest import mock
 
 import openpilot.system.loggerd.deleter as deleter
+from openpilot.starpilot.spot_monitor.recording import SEGMENT_ATTR
+from openpilot.system.loggerd.xattr_cache import setxattr
 from openpilot.system.loggerd.tests.loggerd_tests_common import UploaderTestCase
 
 Stats = namedtuple("Stats", ['f_bavail', 'f_blocks', 'f_frsize'])
@@ -53,6 +55,16 @@ class TestDeleter(UploaderTestCase):
     ] + [
       self.make_file_with_data(self.seg_format2.format(i), self.f_type, preserve_xattr=deleter.PRESERVE_ATTR_VALUE)
       for i in range(5)
+    ])
+
+  def test_vasm_recordings_outlast_newer_and_preserved_drives(self):
+    recorded = self.make_file_with_data(self.seg_format.format(0), self.f_type)
+    setxattr(str(recorded.parent), SEGMENT_ATTR, b'1')
+    self.assertDeleteOrder([
+      self.make_file_with_data(self.seg_format.format(1), self.f_type),
+      self.make_file_with_data(self.seg_format2.format(0), self.f_type, preserve_xattr=deleter.PRESERVE_ATTR_VALUE),
+      recorded,
+      self.make_file_with_data("boot", self.seg_format[:-4]),
     ])
 
   def test_delete_last(self):

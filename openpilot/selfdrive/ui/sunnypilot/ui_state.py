@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from collections.abc import Callable
 from enum import Enum
+import time
 
 from openpilot.cereal import messaging, log, custom
 from opendbc.car.structs import car
@@ -16,6 +17,7 @@ from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_s
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.sunnypilot.vasm_state import VASMState
+from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING_KEY, ParkedLimit
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
 
 OpenpilotState = log.SelfdriveState.OpenpilotState
@@ -59,6 +61,7 @@ class UIStateSP:
     self.active_runner_tinygrad: bool = False
     self.blindspot: bool = False
     self.vasm = VASMState()
+    self._vasm_parked_limit = ParkedLimit()
     self.vision_asm_left = False  # Camera-based adjacent warning, display-left side.
     self.vision_asm_right = False
     self.vision_front_left = False  # Front wide road camera, unmirrored: display-left is camera-left.
@@ -88,6 +91,8 @@ class UIStateSP:
 
   def update(self) -> None:
     self.vasm.update(self.params, self.sm, self.started)
+    if self._vasm_parked_limit.expired(self.vasm.recording, self.started, time.monotonic()):
+      self.params.put_bool(VASM_RECORDING_KEY, False)
     self.vision_asm_left, self.vision_asm_right = self.vasm.left, self.vasm.right
     self.vision_front_left, self.vision_front_right = self.vasm.front_left, self.vasm.front_right
     self.vision_road_left, self.vision_road_right = self.vasm.road_left, self.vasm.road_right

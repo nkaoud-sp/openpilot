@@ -18,7 +18,7 @@ from onnx2torch import convert
 import torch
 import torch.nn.functional as F
 
-from openpilot.tools.vasm_detector.crops import INPUT_SIZE
+from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE
 from openpilot.tools.vasm_detector.detector import BINS, MEAN, STD, STRIDES
 from openpilot.tools.vasm_detector.model import adapt, with_weights
 

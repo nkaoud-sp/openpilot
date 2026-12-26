@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import onnxruntime
 
-from openpilot.tools.vasm_detector.crops import INPUT_SIZE
+from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE
 
 MEAN = np.array((103.53, 116.28, 123.675), np.float32)  # BGR, NanoDet's own training normalization.
 STD = np.array((57.375, 57.12, 58.395), np.float32)

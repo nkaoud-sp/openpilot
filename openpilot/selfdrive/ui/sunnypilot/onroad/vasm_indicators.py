@@ -11,6 +11,8 @@ FRONT_LABEL_Y_OFFSET = LABEL_Y_OFFSET + LABEL_SIZE + 10  # Front wide camera rea
 STATUS_SIZE = 26
 STATUS_Y_OFFSET = 420
 STATUS_LINE_GAP = 40
+RECORDING_Y_OFFSET = STATUS_Y_OFFSET + 4 * STATUS_LINE_GAP  # Under the four status lines.
+RED = rl.Color(255, 70, 70, 255)
 PAD_X = 8
 PAD_Y = 4
 BACKDROP = rl.Color(0, 0, 0, 190)
@@ -26,6 +28,7 @@ class VASMIndicators:
     self._road_sides = {'left': None, 'right': None}
     self._show_confidence = True
     self._show_debug = True
+    self._recording = False
     self._status_lines: list[str] = []
 
   def update(self, vasm) -> None:
@@ -35,6 +38,7 @@ class VASMIndicators:
     self._road_sides = dict(vasm.road_sides)
     self._show_confidence = vasm.show_confidence
     self._show_debug = vasm.show_debug
+    self._recording = vasm.recording
     self._status_lines = list(vasm.status_lines)
 
   def _draw_text(self, text: str, size: int, pos: tuple[float, float], color: rl.Color) -> None:
@@ -55,8 +59,8 @@ class VASMIndicators:
     self._draw_text(text, LABEL_SIZE, (x, pos[1]), color)
 
   def render(self, rect: rl.Rectangle) -> None:
-    if not self._show_confidence and not self._show_debug:
-      return
+    if self._recording:
+      self._draw_text("REC V-ASM", LABEL_SIZE, (rect.x + MARGIN_X, rect.y + RECORDING_Y_OFFSET), RED)
     if self._show_confidence:
       self._render_labels(rect)
     if self._show_debug:

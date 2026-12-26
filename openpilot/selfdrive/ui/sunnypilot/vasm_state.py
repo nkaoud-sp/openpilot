@@ -5,6 +5,7 @@ from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
 from openpilot.starpilot.spot_monitor.display import confidence_shown, debug_shown, feeds_shown, indicators_shown
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
+from openpilot.starpilot.spot_monitor.recording import KEY as RECORDING_KEY
 
 REFRESH_NS = 1_000_000_000
 class VASMState:
@@ -25,6 +26,7 @@ class VASMState:
     self.road_right = False
     self.road_sides = {'left': None, 'right': None}
     self.status_lines: list[str] = []
+    self.recording = False  # A V-ASM test recording is running.
     self.show_edge_bars = True
     self.show_confidence = True
     self.show_debug = True  # Status lines.
@@ -35,6 +37,7 @@ class VASMState:
     if now_ns - self._refresh_ns < REFRESH_NS:
       return
     self._refresh_ns = now_ns
+    self.recording = params.get_bool(RECORDING_KEY)
     self.show_edge_bars = indicators_shown(params)
     self.show_confidence = confidence_shown(params)
     self.show_debug = debug_shown(params)

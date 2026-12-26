@@ -19,7 +19,20 @@ struct LoggerdState {
   std::atomic<int> ready_to_rotate{0};  // count of encoders ready to rotate
   int max_waiting = 0;
   double last_rotate_tms = 0.;      // last rotate time in ms
+  bool vasm_recording = false;      // for the whole segment, so its files are never started or cut halfway
 };
+
+bool set_segment_attr(LoggerdState *s, const char *name) {
+#ifdef __APPLE__
+  int ret = setxattr(s->logger.segmentPath().c_str(), name, &PRESERVE_ATTR_VALUE, 1, 0, 0);
+#else
+  int ret = setxattr(s->logger.segmentPath().c_str(), name, &PRESERVE_ATTR_VALUE, 1, 0);
+#endif
+  if (ret) {
+    LOGE("setxattr %s failed for %s: %s", name, s->logger.segmentPath().c_str(), strerror(errno));
+  }
+  return ret == 0;
+}
 
 void logger_rotate(LoggerdState *s) {
   bool ret =s->logger.next();
@@ -27,6 +40,20 @@ void logger_rotate(LoggerdState *s) {
   s->ready_to_rotate = 0;
   s->last_rotate_tms = millis_since_boot();
   LOGW((s->logger.segment() == 0) ? "logging to %s" : "rotated to %s", s->logger.segmentPath().c_str());
+
+  Params params;
+  s->vasm_recording = params.getBool(VASM_RECORDING_PARAM);
+  if (s->vasm_recording) {
+    set_segment_attr(s, VASM_RECORDING_ATTR_NAME);
+  }
+  // a recording started while parked runs on into the drive, and going onroad clears this
+  if (params.get("CurrentRoute") != s->logger.routeName()) {
+    params.put("CurrentRoute", s->logger.routeName());
+  }
+}
+
+bool should_record(const LoggerdState *s, const EncoderInfo &encoder_info) {
+  return encoder_info.record || (s->vasm_recording && encoder_info.publish_name == std::string("cabinEncodeData"));
 }
 
 void rotate_if_needed(LoggerdState *s) {
@@ -79,7 +106,7 @@ size_t write_encode_data(LoggerdState *s, cereal::Event::Reader event, RemoteEnc
         LOGW("%s: dropped %d non iframe packets before init", encoder_info.publish_name, re.dropped_frames);
         re.dropped_frames = 0;
       }
-      if (encoder_info.record) {
+      if (re.writer) {
         // write the header
         auto header = edata.getHeader();
         re.writer->write((uint8_t *)header.begin(), header.size(), idx.getTimestampEof() / 1000, true, false);
@@ -136,7 +163,8 @@ int handle_encoder_msg(LoggerdState *s, Message *msg, std::string &name, struct 
     // if this is a new segment, we close any possible old segments, move to the new, and process any queued packets
     if (re.current_segment != s->logger.segment()) {
       // if we aren't actually recording, don't create the writer
-      if (encoder_info.record) {
+      re.writer.reset();
+      if (should_record(s, encoder_info)) {
         assert(encoder_info.filename != NULL);
         re.writer.reset(new VideoWriter(s->logger.segmentPath().c_str(),
                                         encoder_info.filename, idx.getType() != cereal::EncodeIndex::Type::FULL_H_E_V_C,
@@ -201,14 +229,7 @@ void handle_preserve_segment(LoggerdState *s) {
 
   LOGW("preserving %s", s->logger.segmentPath().c_str());
 
-#ifdef __APPLE__
-  int ret = setxattr(s->logger.segmentPath().c_str(), PRESERVE_ATTR_NAME, &PRESERVE_ATTR_VALUE, 1, 0, 0);
-#else
-  int ret = setxattr(s->logger.segmentPath().c_str(), PRESERVE_ATTR_NAME, &PRESERVE_ATTR_VALUE, 1, 0);
-#endif
-  if (ret) {
-    LOGE("setxattr %s failed for %s: %s", PRESERVE_ATTR_NAME, s->logger.segmentPath().c_str(), strerror(errno));
-  }
+  set_segment_attr(s, PRESERVE_ATTR_NAME);
 
   // mark route for uploading
   Params params;
@@ -255,7 +276,6 @@ void loggerd_thread() {
   LoggerdState s;
   // init logger
   logger_rotate(&s);
-  Params().put("CurrentRoute", s.logger.routeName());
 
   std::map<std::string, EncoderInfo> encoder_infos_dict;
   std::vector<RemoteEncoder*> encoders_with_audio;

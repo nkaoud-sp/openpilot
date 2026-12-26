@@ -1,0 +1,169 @@
+import gzip
+import json
+import os
+from pathlib import Path
+import subprocess
+import zipfile
+
+import ffmpeg
+import pytest
+import zstandard
+
+from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.starpilot.spot_monitor import recording_export as export
+from openpilot.starpilot.spot_monitor.recording import KEY, SEGMENT_ATTR, ParkedLimit
+from openpilot.starpilot.spot_monitor.side_windows import WINDOWS, windows_for
+from openpilot.system.loggerd.xattr_cache import setxattr
+from openpilot.system.manager.process_config import managed_processes
+
+FRAMES = 12
+
+
+def run(tool, *args):
+  return subprocess.run([os.path.join(ffmpeg.BIN_DIR, tool), "-v", "error", *args], check=True, capture_output=True)
+
+
+def video(path: Path, size=(1928, 1208)):
+  """Dark frames with the left window's top-left quarter lit. H.264 in MP4, as the bundled ffmpeg cannot write the device's HEVC."""
+  w, h = size
+  x0, y0, x1, y1 = WINDOWS["wide" if path.name == "ecamera.hevc" else "cabin", "left"]
+  rows = bytearray(b"\x20" * (w * h))
+  if size == (1928, 1208):
+    for y in range(y0, (y0 + y1) // 2):
+      rows[y * w + x0:y * w + (x0 + x1) // 2] = b"\xd0" * ((x1 - x0) // 2)
+  raw = path.with_suffix(".yuv")
+  raw.write_bytes((bytes(rows) + b"\x80" * (w * h // 2)) * FRAMES)
+  run("ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", "20", "-i", str(raw),
+      "-c:v", "libx264", "-preset", "ultrafast", "-bf", "0", "-f", "mp4", str(path))
+  raw.unlink()
+
+
+def rlog(path: Path):
+  data = b""
+  for i in range(FRAMES):
+    for kind in ("wideRoadEncodeIdx", "cabinEncodeIdx"):
+      message = messaging.new_message(kind)
+      index = getattr(message, kind)
+      index.frameId, index.segmentId, index.timestampEof = 100 + i, i, i * 50_000_000
+      data += message.to_bytes()
+    for _ in range(5):
+      message = messaging.new_message("carState")
+      message.carState.vEgo, message.carState.leftBlindspot = 20.5, True
+      data += message.to_bytes()
+  message = messaging.new_message("spotMonitorState")
+  side = message.spotMonitorState.init("wideObservation").left
+  side.status, side.confidence, side.warning = "warning", 0.9, True
+  path.write_bytes(zstandard.compress(data + message.to_bytes()))
+
+
+@pytest.fixture
+def segment(tmp_path):
+  path = tmp_path / "realdata" / "00000001--abcdef0123--3"
+  path.mkdir(parents=True)
+  setxattr(str(path), SEGMENT_ATTR, b"1")
+  for name in ("ecamera.hevc", "dcamera.hevc"):
+    video(path / name)
+  rlog(path / "rlog.zst")
+  return path
+
+
+def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
+  out = tmp_path / "out"
+  out.mkdir()
+  routes = export.recorded_segments(segment.parent)
+  assert routes == {"00000001--abcdef0123": [segment]}
+  target = export.export_route("00000001--abcdef0123", [segment], out)
+  assert export.recorded_segments(segment.parent) == {}  # Not exported twice.
+  assert sorted(p.name for p in out.iterdir()) == [target.name]
+  assert (segment / "dcamera.hevc").exists()
+  with zipfile.ZipFile(target) as archive:
+    assert set(archive.namelist()) == {"recording.json", "3/log.json.gz"} | {f"3/{c}_{s}.mp4" for c, s in WINDOWS}
+    archive.extractall(tmp_path)
+  assert json.loads((tmp_path / "recording.json").read_text())["problems"] == []
+  data = json.loads(gzip.decompress((tmp_path / "3/log.json.gz").read_bytes()))
+  assert [f["frame"] for f in data["frames"]["cabin"]] == list(range(100, 100 + FRAMES))
+  assert len(data["car"]) == FRAMES and data["car"][0]["v"] == 20.5 and data["car"][0]["bsm_l"] is True
+  assert data["vasm"][0]["wide"]["left"] == {"status": "warning", "confidence": 0.9, "warning": True, "frame": 0}
+  for camera, side in WINDOWS:
+    run("ffmpeg", "-i", str(tmp_path / f"3/{camera}_{side}.mp4"), "-f", "rawvideo", "-pix_fmt", "yuv420p", str(tmp_path / f"{camera}_{side}.yuv"))
+    raw = (tmp_path / f"{camera}_{side}.yuv").read_bytes()
+    assert len(raw) == FRAMES * 640 * 512 * 3 // 2
+    inside, outside = raw[100 * 640 + 100], raw[400 * 640 + 500]
+    assert abs(inside - (0xd0 if side == "left" else 0x20)) < 12 and abs(outside - 0x20) < 12
+
+
+def test_damaged_segment_still_exports_the_rest(segment, tmp_path):
+  (segment / "dcamera.hevc").write_bytes(b"not a video")
+  (segment / "rlog.zst").write_bytes((segment / "rlog.zst").read_bytes()[:50])
+  problems = export.export_segment(segment, tmp_path / "out")
+  assert len(problems) == 2 and "cabin" in problems[0] and "log" in problems[1]
+  assert (tmp_path / "out" / "wide_left.mp4").stat().st_size > 0
+
+
+def test_log_cut_by_a_power_loss_keeps_what_came_before(segment, tmp_path):
+  data = zstandard.decompress((segment / "rlog.zst").read_bytes(), max_output_size=1 << 24)
+  (segment / "rlog.zst").write_bytes(zstandard.compress(data[:len(data) // 2 + 4]))
+  result, problem = export.read_log(segment / "rlog.zst")
+  assert 0 < len(result["frames"]["wide"]) < FRAMES and "ends early" in problem
+
+
+def test_other_sensor_is_exported_and_unknown_sizes_are_refused(segment, tmp_path):
+  video(segment / "ecamera.hevc", (1344, 760))
+  video(segment / "dcamera.hevc", (640, 480))
+  problems = export.export_segment(segment, tmp_path / "out")
+  assert len(problems) == 1 and "640x480" in problems[0]
+  assert export.frame_size(tmp_path / "out" / "wide_right.mp4") == (640, 512)
+  assert json.loads(gzip.decompress((tmp_path / "out/log.json.gz").read_bytes()))["frame_size"] == {"wide": [1344, 760]}
+
+
+def test_other_sensor_windows_stay_inside_and_keep_their_shape():
+  for box in windows_for((1344, 760)).values():
+    x0, y0, x1, y1 = box
+    assert 0 <= x0 < x1 <= 1344 and 0 <= y0 < y1 <= 760
+    assert not any(v % 2 for v in box) and abs((x1 - x0) / (y1 - y0) - 1.25) < 0.01
+
+
+def test_only_finished_recorded_segments_in_number_order(tmp_path):
+  for n in (10, 2, 11):
+    (tmp_path / f"r--{n}").mkdir()
+    setxattr(str(tmp_path / f"r--{n}"), SEGMENT_ATTR, b"1")
+  (tmp_path / "r--11" / "rlog.lock").touch()
+  (tmp_path / "r--3").mkdir()
+  (tmp_path / "boot").mkdir()
+  assert [p.name for p in export.recorded_segments(tmp_path)["r"]] == ["r--2", "r--10"]
+  assert export.recorded_segments(tmp_path / "missing") == {}
+
+
+def test_prune_keeps_the_newest(tmp_path):
+  for i in range(3):
+    (tmp_path / f"{i}.zip").write_bytes(b"x" * 100)
+    os.utime(tmp_path / f"{i}.zip", (i, i))
+  export.prune(tmp_path, 200)
+  assert sorted(p.name for p in tmp_path.iterdir()) == ["1.zip", "2.zip"]
+  export.prune(tmp_path, 1)
+  assert [p.name for p in tmp_path.iterdir()] == ["2.zip"]
+
+
+def test_parked_limit_counts_only_parked_time():
+  limit = ParkedLimit(60)
+  assert not limit.expired(True, False, 0)
+  assert not limit.expired(True, False, 59)
+  assert not limit.expired(True, True, 1000)  # Driving restarts the count.
+  assert not limit.expired(True, False, 1001)
+  assert limit.expired(True, False, 1061)
+  assert not limit.expired(False, False, 5000)
+
+
+@pytest.mark.parametrize("started", [False, True])
+@pytest.mark.parametrize("recording", [False, True])
+def test_record_switch_runs_recorder_without_the_car(started, recording):
+  params = Params()
+  params.put_bool(KEY, recording, block=True)
+  class CP:
+    notCar = False
+  for name in ("camerad", "encoderd", "loggerd"):
+    assert bool(managed_processes[name].should_run(started, params, CP)) == (started or recording)
+  assert managed_processes["vasm_export"].should_run(started, params, CP) == (not started and not recording)
+  for name in ("controlsd", "card", "modeld"):
+    assert started or not managed_processes[name].should_run(started, params, CP)

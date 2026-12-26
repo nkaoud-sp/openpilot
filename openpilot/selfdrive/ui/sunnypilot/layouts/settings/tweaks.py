@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launc
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
+from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
 from openpilot.starpilot.spot_monitor.display import (confidence_shown, debug_shown, feeds_shown, indicators_shown,
                                                        set_confidence_shown, set_debug_shown, set_feeds_shown,
@@ -123,6 +124,15 @@ class TweaksLayout(Widget):
       callback=self._on_vasm_toggled,
       enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
     )
+    self._vasm_record = toggle_item_sp(
+      title=lambda: tr("Record for V-ASM"),
+      description=lambda: tr("Record all three cameras to build and test V-ASM, including the driver camera, which shows you and your " +
+                            "passengers. Works parked or driving, with or without sunnypilot engaged; if a drive is already being " +
+                            "recorded, the driver camera joins within a minute. Stops when you turn it off, when the drive ends, or " +
+                            "after an hour parked. Small shareable copies are then made while parked."),
+      initial_state=False,
+      callback=lambda enabled: ui_state.params.put_bool(VASM_RECORDING, enabled),
+    )
     self._vasm_show_edge_bars = toggle_item_sp(
       title=lambda: tr("Show V-ASM Edge Bars"),
       description=lambda: tr("Show the red edge bars for narrow road, front wide, and cabin camera detections. Warnings are unaffected."),
@@ -179,6 +189,7 @@ class TweaksLayout(Widget):
       self._radar_only_lead,
       self._reverse_cruise,
       self._hide_lead_chevron,
+      self._vasm_record,
       self._vasm_toggle,
       self._vasm_show_edge_bars,
       self._vasm_show_confidence,
@@ -240,6 +251,7 @@ class TweaksLayout(Widget):
     self._vasm_refresh_s = now
     self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
     self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
+    self._vasm_record.action_item.set_state(ui_state.params.get_bool(VASM_RECORDING))
     self._vasm_show_edge_bars.action_item.set_state(indicators_shown(ui_state.params))
     self._vasm_show_confidence.action_item.set_state(confidence_shown(ui_state.params))
     self._vasm_show_debug.action_item.set_state(debug_shown(ui_state.params))

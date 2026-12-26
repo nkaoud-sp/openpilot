@@ -45,6 +45,10 @@ inline int livestream_height() {
 constexpr char PRESERVE_ATTR_NAME[] = "user.preserve";
 constexpr char PRESERVE_ATTR_VALUE = '1';
 
+// a V-ASM test recording also records the cabin camera, and its segments are kept longest
+constexpr char VASM_RECORDING_PARAM[] = "VASMRecording";
+constexpr char VASM_RECORDING_ATTR_NAME[] = "user.vasm_recording";
+
 struct EncoderSettings {
   cereal::EncodeIndex::Type encode_type;
   int bitrate;

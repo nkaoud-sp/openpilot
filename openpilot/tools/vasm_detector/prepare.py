@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from openpilot.tools.vasm_detector.crops import INPUT_SIZE, WINDOWS, crop
+from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE, WINDOWS, crop
 from openpilot.tools.vasm_detector.teacher import PERSON, TWO_WHEELERS, VEHICLES, Teacher
 
 OTHER_AGREES = 0.3  # The same for people and two-wheelers, which fill less of their box.

@@ -12,7 +12,7 @@ import numpy as np
 import onnx
 from onnx import numpy_helper
 
-from openpilot.tools.vasm_detector.crops import INPUT_SIZE
+from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE
 
 COCO_CLASSES, COCO_CAR = 80, 2
 SOURCE_SIZE = 320

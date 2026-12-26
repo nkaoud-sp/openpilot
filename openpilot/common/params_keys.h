@@ -270,6 +270,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMHideIndicators", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the blue/green/magenta indicators.
     {"VASMHideConfidence", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the V-ASM confidence readouts.
     {"VASMHideDebugStatus", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows the V-ASM status lines.
+    {"VASMRecording", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | DONT_LOG, BOOL}},  // One press records until the drive ends.
     {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
 
     // sunnypilot model params

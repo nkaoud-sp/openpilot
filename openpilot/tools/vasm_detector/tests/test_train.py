@@ -6,7 +6,7 @@ pytest.importorskip("cv2")
 pytest.importorskip("onnx2torch")
 pytest.importorskip("onnxruntime")
 
-from openpilot.tools.vasm_detector.crops import INPUT_SIZE
+from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE
 from openpilot.tools.vasm_detector.detector import BINS, decode
 from openpilot.tools.vasm_detector.train import assign, assign_split, augment, grid, loss
 

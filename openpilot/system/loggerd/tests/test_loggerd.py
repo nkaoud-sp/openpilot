@@ -1,3 +1,4 @@
+import ffmpeg
 import numpy as np
 import os
 import re
@@ -20,6 +21,7 @@ from openpilot.common.timeout import Timeout
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.loggerd.xattr_cache import getxattr
+from openpilot.starpilot.spot_monitor.recording import is_recorded
 from openpilot.system.loggerd.deleter import PRESERVE_ATTR_NAME, PRESERVE_ATTR_VALUE
 from openpilot.system.manager.process_config import managed_processes
 from openpilot.common.version import get_version
@@ -106,7 +108,7 @@ class TestLoggerd(OpenpilotTestCase):
 
     return sent_msgs
 
-  def _publish_camera_and_audio_messages(self, num_segs=1, segment_length=5):
+  def _publish_camera_and_audio_messages(self, num_segs=1, segment_length=5, on_frame=lambda n: None):
     # Use small frame sizes for testing (width, height, size, stride, uv_offset)
     # NV12 format: size = stride * height * 1.5, uv_offset = stride * height
     w, h = 320, 240
@@ -134,6 +136,7 @@ class TestLoggerd(OpenpilotTestCase):
 
     fps = 20
     for n in range(1, int(num_segs * segment_length * fps) + 1):
+      on_frame(n)
       # send video
       for stream_type, frame_spec, state in streams:
         dat = np.empty(frame_spec[2], dtype=np.uint8)
@@ -327,6 +330,32 @@ class TestLoggerd(OpenpilotTestCase):
 
     cabin_hevc_exists = os.path.exists(os.path.join(self._get_latest_log_dir(), 'dcamera.hevc'))
     assert cabin_hevc_exists == record_front
+
+  def test_vasm_recording_switched_during_a_route(self):
+    # On during segment 0, off during segment 2: whole segments 1 and 2 are recorded, nothing is cut or appended to.
+    params, fps, length = Params(), 20, 5
+    params.put_bool("RecordFront", False, block=True)
+    def switch(n):
+      if n in (2 * fps, (2 * length + 4) * fps):  # The encoder lags by up to two seconds here.
+        params.put_bool("VASMRecording", n == 2 * fps, block=True)
+        params.remove("CurrentRoute")  # Going onroad clears it.
+    self._publish_camera_and_audio_messages(num_segs=4, segment_length=length, on_frame=switch)
+
+    route = str(self._get_latest_log_dir()).rsplit("--", 1)[0]
+    sizes = []
+    for n in range(4):
+      segment = Path(f"{route}--{n}")
+      recorded = n in (1, 2)
+      assert (segment / "dcamera.hevc").exists() == recorded
+      assert is_recorded(segment) == recorded
+      assert (segment / "ecamera.hevc").exists()
+      if recorded:
+        out = subprocess.run([os.path.join(ffmpeg.BIN_DIR, "ffprobe"), "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames",
+                              "-of", "csv=p=0", str(segment / "dcamera.hevc")], capture_output=True, check=True, text=True)
+        assert out.stderr == ""
+        sizes.append(int(out.stdout.strip().strip(",")))
+    assert sizes == [length * fps] * 2
+    assert params.get("CurrentRoute") == Path(route).name
 
   @parameterized.expand([True, False])
   def test_record_audio(self, record_audio):

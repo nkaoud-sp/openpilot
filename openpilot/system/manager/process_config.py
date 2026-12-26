@@ -15,6 +15,7 @@ from openpilot.sunnypilot.models.helpers import get_active_model_runner
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
 from openpilot.starpilot.spot_monitor.inference import DEFAULT_MODEL_PATH
 from openpilot.starpilot.spot_monitor.preferences import enabled as vasm_enabled
+from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING_KEY, exports_root as vasm_exports_root
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -67,6 +68,12 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def vasm_monitor(started: bool, params: Params, CP: car.CarParams) -> bool:
   model_path = os.getenv("STARPILOT_VASM_MODEL_PATH", str(DEFAULT_MODEL_PATH))
   return started and bool(model_path) and os.path.isabs(model_path) and os.path.isfile(model_path) and vasm_enabled(params, development=True)
+
+def vasm_recording(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool(VASM_RECORDING_KEY)
+
+def vasm_export(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not started and not vasm_recording(started, params, CP)
 
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
@@ -121,15 +128,16 @@ def and_(*fns):
 procs = [
   DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", always_run),
 
-  NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
-  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
+  NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], or_(logging, vasm_recording)),
+  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], or_(only_onroad, vasm_recording)),
   NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
-  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(driverview, livestream), enabled=not WEBCAM),
+  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(or_(driverview, livestream), vasm_recording), enabled=not WEBCAM),
   PythonProcess("webcamerad", "openpilot.system.camerad.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("vasm_monitor", "openpilot.starpilot.spot_monitor.runtime", vasm_monitor, enabled=not PC),
+  PythonProcess("vasm_export", "openpilot.starpilot.spot_monitor.recording_export", vasm_export, enabled=not PC),
   PythonProcess("journald", "openpilot.system.journald", only_onroad, platform.system() != "Darwin"),
   PythonProcess("micd", "openpilot.system.micd", iscar),
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
@@ -207,6 +215,7 @@ if os.path.exists("../../third_party/copyparty/copyparty-sfx.py"):
   copyparty_args += [f"-v{Paths.log_root()}:/routes:r"]
   copyparty_args += [f"-v{Paths.model_root()}:/models:rw"]
   copyparty_args += [f"-v{sunnypilot_root}:/sunnypilot:rw"]
+  copyparty_args += [f"-v{vasm_exports_root()}:/vasm:r"]
   copyparty_args += ["-p8080"]
   copyparty_args += ["-z"]
   copyparty_args += ["-q"]

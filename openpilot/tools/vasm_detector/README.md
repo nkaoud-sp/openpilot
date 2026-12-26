@@ -3,8 +3,17 @@
 Trains a small vehicle detector for the wide and cabin cameras: the first step from V-ASM's per-window yes/no towards
 tracking a car from one camera to the other. Offline tooling only. Nothing here runs on the device or changes V-ASM.
 
+## Recordings
+
+Settings > Tweaks > "Record for V-ASM" records all three cameras, parked or driving. While parked afterwards, the device
+makes one zip per recording in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
+side windows, speed, steering, blinkers, the car's own blind-spot sensors and V-ASM's output. With Settings > Developer >
+"copyparty Service" on, download it from `http://DEVICE_IP:8080/vasm`. Recordings can show people and plates: do not commit them.
+
+## Model
+
 The network is NanoDet-Plus-m (Apache 2.0), a ShuffleNetV2 like V-ASM, cut to one class and 320x256 input. It looks at
-one side window at a time; `crops.py` holds the windows. Training data is comma10k (MIT): masks from `masksd`
+one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the windows. Training data is comma10k (MIT): masks from `masksd`
 (cabin) and the fisheye half of `masks2` (wide), turned into boxes with help from YOLOX-l (Apache 2.0).
 
 ## Reproduce

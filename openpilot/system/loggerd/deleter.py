@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
+from openpilot.starpilot.spot_monitor.recording import is_recorded
 from openpilot.system.loggerd.config import get_available_bytes, get_available_percent
 from openpilot.system.loggerd.uploader import listdir_by_creation
 from openpilot.system.loggerd.xattr_cache import getxattr
@@ -22,6 +23,10 @@ PRESERVE_COUNT = 5
 
 def has_preserve_xattr(d: str) -> bool:
   return getxattr(os.path.join(Paths.log_root(), d), PRESERVE_ATTR_NAME) == PRESERVE_ATTR_VALUE
+
+
+def is_vasm_recording(d: str) -> bool:
+  return is_recorded(os.path.join(Paths.log_root(), d))
 
 
 def get_preserved_segments(dirs_by_creation: list[str]) -> set[str]:
@@ -58,7 +63,7 @@ def deleter_step() -> tuple[bool, str | None]:
   preserved_dirs = get_preserved_segments(dirs)
 
   # remove the earliest directory we can
-  for delete_dir in sorted(dirs, key=lambda d: (d in DELETE_LAST, d in preserved_dirs)):
+  for delete_dir in sorted(dirs, key=lambda d: (d in DELETE_LAST, is_vasm_recording(d), d in preserved_dirs)):
     delete_path = os.path.join(Paths.log_root(), delete_dir)
 
     if any(name.endswith(".lock") for name in os.listdir(delete_path)):
@@ -83,7 +88,7 @@ def deleter_thread(exit_event: threading.Event):
       preserved_dirs = get_preserved_segments(dirs)
 
       # remove the earliest directory we can
-      for delete_dir in sorted(dirs, key=lambda d: (d in DELETE_LAST, d in preserved_dirs)):
+      for delete_dir in sorted(dirs, key=lambda d: (d in DELETE_LAST, is_vasm_recording(d), d in preserved_dirs)):
         delete_path = os.path.join(Paths.log_root(), delete_dir)
 
         if any(name.endswith(".lock") for name in os.listdir(delete_path)):

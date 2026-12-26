@@ -21,6 +21,7 @@ from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
 
 from openpilot.sunnypilot.system.params_migration import run_migration
+from openpilot.starpilot.spot_monitor.recording import exports_root as vasm_exports_root
 
 
 def manager_init() -> None:
@@ -45,6 +46,8 @@ def manager_init() -> None:
     prebuilt_path = "/data/openpilot/prebuilt"
     if not os.path.exists(prebuilt_path):
       open(prebuilt_path, 'x').close()
+
+  vasm_exports_root().mkdir(parents=True, exist_ok=True)  # Shared by the file server, which needs it to exist.
 
   if params.get_bool("RecordFrontLock"):
     params.put_bool("RecordFront", True, block=True)

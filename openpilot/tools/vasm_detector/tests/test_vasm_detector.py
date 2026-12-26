@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("cv2")
 pytest.importorskip("onnxruntime")
 
-from openpilot.tools.vasm_detector.crops import FRAME_SIZE, INPUT_SIZE, WINDOWS, crop
+from openpilot.starpilot.spot_monitor.side_windows import FRAME_SIZE, INPUT_SIZE, WINDOWS, crop
 from openpilot.tools.vasm_detector.detector import BINS, decode
 from openpilot.tools.vasm_detector.evaluate import average_precision, match, score
 from openpilot.tools.vasm_detector.prepare import label
