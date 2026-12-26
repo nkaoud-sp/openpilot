@@ -18,6 +18,31 @@ STRIDES = (8, 16, 32, 64)
 OUTPUTS = [f"{kind}_{stride}" for stride in STRIDES for kind in ("score", "edges")]
 
 
+def shifted_resize(node: onnx.NodeProto, graph: onnx.GraphProto) -> list[onnx.NodeProto]:
+  """The same 2x bilinear enlargement for SNPE, which samples at i / 2 where the network was trained with i / 2 - 1/4.
+
+  Between two samples the picture is a straight line, so averaging each with the one before it is exactly that shift.
+  The first row and column are repeated to have one before them; the DSP has no averaging that ignores padding.
+  """
+  settings = {a.name: onnx.helper.get_attribute_value(a) for a in node.attribute}
+  if settings["mode"] != b"linear" or settings["coordinate_transformation_mode"] != b"pytorch_half_pixel":
+    raise ValueError(f"Unexpected resize {node.name}")
+  first = copy.deepcopy(node)
+  first.output[0] = f"{node.output[0]}_unshifted"
+  for attribute in first.attribute:
+    if attribute.name == "coordinate_transformation_mode":
+      attribute.s = b"asymmetric"
+  nodes, name = [first], first.output[0]
+  for axis in (2, 3):
+    edge, joined = f"{node.output[0]}_edge{axis}", f"{node.output[0]}_joined{axis}"
+    cut = {"starts": 0, "ends": 1, "axes": axis}
+    graph.initializer.extend(numpy_helper.from_array(np.array([v], np.int64), f"{edge}_{k}") for k, v in cut.items())
+    nodes += [onnx.helper.make_node("Slice", [name, *(f"{edge}_{k}" for k in cut)], [edge], edge),
+              onnx.helper.make_node("Concat", [edge, name], [joined], joined, axis=axis)]
+    name = joined
+  return [*nodes, onnx.helper.make_node("AveragePool", [name], list(node.output), f"{node.name}_shift", kernel_shape=[2, 2], strides=[1, 1])]
+
+
 def for_dsp(model: onnx.ModelProto, batch: int = len(WINDOWS)) -> onnx.ModelProto:
   model = copy.deepcopy(model)
   graph = model.graph
@@ -45,14 +70,26 @@ def for_dsp(model: onnx.ModelProto, batch: int = len(WINDOWS)) -> onnx.ModelProt
       needed |= set(node.input)
       kept.append(node)
   del graph.node[:]
-  graph.node.extend(reversed(kept))
-  tensors = []
-  for tensor in graph.initializer:
-    if tensor.name in needed:
-      shape = numpy_helper.to_array(tensor)
-      if any(n.op_type == "Reshape" and n.input[1] == tensor.name for n in kept) and shape[0] == -1:
-        tensor = numpy_helper.from_array(np.array([batch, *shape[1:]], np.int64), tensor.name)
-      tensors.append(copy.deepcopy(tensor))
+  for node in reversed(kept):
+    graph.node.extend(shifted_resize(node, graph) if node.op_type == "Resize" else [node])
+  kept = list(graph.node)
+  shapes = {n.output[0]: values[n.input[1]].tolist() for n in kept if n.op_type == "Reshape"}
+  producer = {n.output[0]: n for n in kept}
+  for node in kept:  # Channel shuffle: SNPE has a layer for it, but knows it only in its usual 5-D form.
+    if node.op_type == "Reshape" and producer[node.input[0]].op_type == "Transpose":
+      swap = producer[node.input[0]]
+      first = swap.input[0]
+      height_width = shapes[node.output[0]][2:]
+      if len(shapes[first]) != 4 or list(swap.attribute[0].ints) != [0, 2, 1, 3]:
+        raise ValueError(f"Unexpected shuffle at {node.name}")
+      shapes[first] = [*shapes[first][:3], *height_width]
+      swap.attribute[0].CopyFrom(onnx.helper.make_attribute("perm", [0, 2, 1, 3, 4]))
+  for node in kept:
+    if node.op_type == "Reshape":
+      node.input[1] = f"{node.output[0]}_shape"
+      graph.initializer.append(numpy_helper.from_array(np.array([batch, *shapes[node.output[0]][1:]], np.int64), node.input[1]))
+  needed = {name for node in kept for name in node.input}
+  tensors = [copy.deepcopy(t) for t in graph.initializer if t.name in needed]
   del graph.initializer[:], graph.value_info[:]
   graph.initializer.extend(tensors)
   graph.input[0].type.tensor_type.shape.dim[0].dim_value = batch

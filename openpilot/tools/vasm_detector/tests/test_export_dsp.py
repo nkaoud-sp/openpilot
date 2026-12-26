@@ -24,6 +24,20 @@ def small_detector():
               helper.make_node("Sigmoid", [f"c{s}"], [f"p{s}"]),
               helper.make_node("Concat", [f"p{s}", f"e{s}"], [f"both{s}"], axis=1),
               helper.make_node("Reshape", [f"both{s}", f"shape{s}"], [f"flat{s}"])]
+  # The first head's input passes a channel shuffle, in the trained detector's 4-D form, and an enlargement.
+  s = STRIDES[0]
+  tensors += [numpy_helper.from_array(rng.normal(size=(6, 3, 1, 1)).astype(np.float32), "w"),
+              numpy_helper.from_array(rng.normal(size=(33, 6, 1, 1)).astype(np.float32), "wide"),
+              numpy_helper.from_array(np.array([-1, 2, 3, (w // s) * (h // s)], np.int64), "groups"),
+              numpy_helper.from_array(np.array([-1, 6, h // s, w // s], np.int64), "back"),
+              numpy_helper.from_array(np.array([1, 1, 2, 2], np.float32), "twice"), numpy_helper.from_array(np.zeros(0, np.float32), "no_roi")]
+  nodes[1:2] = [helper.make_node("Conv", [f"pool{s}", "w"], ["six"]),
+                helper.make_node("Reshape", ["six", "groups"], ["split"]),
+                helper.make_node("Transpose", ["split"], ["swapped"], perm=[0, 2, 1, 3]),
+                helper.make_node("Reshape", ["swapped", "back"], ["shuffled"]),
+                helper.make_node("AveragePool", ["shuffled"], ["half"], kernel_shape=[2, 2], strides=[2, 2]),
+                helper.make_node("Resize", ["half", "no_roi", "twice"], ["bigger"], mode="linear", coordinate_transformation_mode="pytorch_half_pixel"),
+                helper.make_node("Conv", ["bigger", "wide", f"b{s}"], [f"head{s}"])]
   nodes += [helper.make_node("Concat", [f"flat{s}" for s in STRIDES], ["all"], axis=2),
             helper.make_node("Transpose", ["all"], ["output"], perm=[0, 2, 1])]
   graph = helper.make_graph(nodes, "g", [helper.make_tensor_value_info("data", TensorProto.FLOAT, ["batch", 3, h, w])],
@@ -41,6 +55,8 @@ def test_dsp_model_with_cpu_ending_gives_the_same_output():
   data = np.random.default_rng(1).normal(size=(4, 3, *INPUT_SIZE[::-1])).astype(np.float32)
   ready = for_dsp(model)
   assert [o.name for o in ready.graph.output] == OUTPUTS
-  assert not {"Sigmoid", "Split", "Transpose"} & {n.op_type for n in ready.graph.node}
+  assert not {"Sigmoid", "Split"} & {n.op_type for n in ready.graph.node}
+  assert [list(n.attribute[0].ints) for n in ready.graph.node if n.op_type == "Transpose"] == [[0, 2, 1, 3, 4]]
+  assert all(b"half_pixel" not in a.s for n in ready.graph.node if n.op_type == "Resize" for a in n.attribute)
   assert all(d.dim_value > 0 for t in (*ready.graph.input, *ready.graph.output) for d in t.type.tensor_type.shape.dim)
   np.testing.assert_allclose(join(run(ready, data)), run(model, data)[0], atol=1e-5)
