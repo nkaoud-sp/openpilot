@@ -151,6 +151,7 @@ def main() -> None:
   parser.add_argument("data", type=Path)
   parser.add_argument("pretrained", help="nanodet-plus-m_320.onnx")
   parser.add_argument("output", type=Path)
+  parser.add_argument("--extra", type=Path, nargs="*", default=[], help="more labelled folders like data, used only for training")
   parser.add_argument("--epochs", type=int, default=30)
   parser.add_argument("--batch", type=int, default=16)
   parser.add_argument("--rate", type=float, default=4e-4)
@@ -159,8 +160,10 @@ def main() -> None:
   records = json.loads((args.data / "labels.json").read_text())
   assign_split(records)
   (args.data / "split.json").write_text(json.dumps(records))
-  train = [r for r in records if r["split"] == "train"]
-  images = [cv2.imread(str(args.data / "images" / r["file"])) for r in train]
+  train = [(args.data, r) for r in records if r["split"] == "train"]
+  train += [(folder, r) for folder in args.extra for r in json.loads((folder / "labels.json").read_text())]
+  images = [cv2.imread(str(folder / "images" / r["file"])) for folder, r in train]
+  train = [r for _, r in train]
   # Occupied windows, and close vehicles above all, are the minority that matters.
   odds = np.array([2.0 if any(b[3] - b[1] >= 40 for b in r["boxes"]) else 1.0 for r in train])
   torch.manual_seed(0)
