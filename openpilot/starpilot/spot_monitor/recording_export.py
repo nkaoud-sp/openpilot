@@ -114,7 +114,9 @@ def read_log(path: Path) -> tuple[dict, str | None]:
         result["calibration"].append({"t": event.logMonoTime, "rpy": [round(v, 5) for v in event.liveCalibration.rpyCalib]})
   except capnp.KjException as error:  # Cut short by a power loss: everything before the cut is still good.
     return result, f"log ends early: {error}"
-  return result, None if any(result["frames"].values()) else "log has no video frames"
+  if not any(result["frames"].values()):
+    return result, "log has no video frames"
+  return result, None if result["car"] else "no car data, so no speed: was the car recognized?"
 
 
 def export_segment(segment: Path, output: Path) -> list[str]:

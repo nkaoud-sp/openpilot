@@ -112,6 +112,13 @@ def test_log_cut_by_a_power_loss_keeps_what_came_before(segment, tmp_path):
   assert 0 < len(result["frames"]["wide"]) < FRAMES and "ends early" in problem
 
 
+def test_missing_car_data_is_reported(tmp_path):
+  event = messaging.new_message("wideRoadEncodeIdx")
+  (tmp_path / "rlog.zst").write_bytes(zstandard.compress(event.to_bytes()))
+  result, problem = export.read_log(tmp_path / "rlog.zst")
+  assert len(result["frames"]["wide"]) == 1 and "no car data" in problem
+
+
 def test_other_sensor_is_exported_and_unknown_sizes_are_refused(segment, tmp_path):
   video(segment / "ecamera.hevc", (1344, 760))
   video(segment / "dcamera.hevc", (640, 480))
