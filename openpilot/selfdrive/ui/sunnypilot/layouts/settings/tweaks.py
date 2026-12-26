@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.starpilot.spot_monitor.preferences import read_preferences
+from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING, PROGRESS_KEY as VASM_EXPORT_PROGRESS
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
 from openpilot.starpilot.spot_monitor.display import (confidence_shown, debug_shown, feeds_shown, indicators_shown,
@@ -134,6 +134,15 @@ class TweaksLayout(Widget):
       initial_state=False,
       callback=lambda enabled: ui_state.params.put_bool(VASM_RECORDING, enabled),
     )
+    self._vasm_tracker = toggle_item_sp(
+      title=lambda: tr("Track Cars Around You (Test)"),
+      description=lambda: tr("Replace the V-ASM models with a tracker that follows each car from the front wide camera to the cabin " +
+                            "camera and back, also while neither camera sees it. V-ASM warnings must be on. Display only and still " +
+                            "being tested: keep checking your mirrors. Can only be changed while parked."),
+      param=TRACKER_KEY,
+      enabled=ui_state.is_offroad,
+      child=True,
+    )
     self._vasm_show_edge_bars = toggle_item_sp(
       title=lambda: tr("Show V-ASM Edge Bars"),
       description=lambda: tr("Show the red edge bars for narrow road, front wide, and cabin camera detections. Warnings are unaffected."),
@@ -192,6 +201,7 @@ class TweaksLayout(Widget):
       self._hide_lead_chevron,
       self._vasm_record,
       self._vasm_toggle,
+      self._vasm_tracker,
       self._vasm_show_edge_bars,
       self._vasm_show_confidence,
       self._vasm_show_debug,

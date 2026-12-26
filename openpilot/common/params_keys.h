@@ -273,6 +273,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMExportProgress", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},
     {"VASMRecording", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | DONT_LOG, BOOL}},  // One press records until the drive ends.
     {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
+    {"VASMTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Unset runs V-ASM's per-window models.
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},

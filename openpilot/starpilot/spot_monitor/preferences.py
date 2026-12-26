@@ -24,6 +24,7 @@ LANE_FIELDS = {
   "road": ("road_annotation", "road_enabled", "roadAnnotation", "roadEnabled"),  # Main narrow road, unmirrored.
 }
 LANES = tuple(LANE_FIELDS)
+TRACKER_KEY = "VASMTracker"  # Follow cars across the cameras (tracker_runtime.py) instead of V-ASM's per-window models.
 
 
 @dataclass(frozen=True)

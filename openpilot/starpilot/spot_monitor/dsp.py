@@ -23,8 +23,8 @@ NORMALIZE = ((np.arange(256, dtype=np.float32)[:, None] / 255 - MEAN) / STD).res
 HANDSHAKE = b'147456 4 u8\n'
 
 
-def verify_runtime(directory: Path = ASSETS) -> None:
-  manifest = json.loads((directory / 'runtime.json').read_text())
+def verify_runtime(directory: Path = ASSETS, manifest_name: str = 'runtime.json') -> None:
+  manifest = json.loads((directory / manifest_name).read_text())
   for name, digest in manifest['files'].items():
     if Path(name).name != name:
       raise ValueError('Invalid DSP runtime manifest')
@@ -34,12 +34,16 @@ def verify_runtime(directory: Path = ASSETS) -> None:
 
 
 class DSPWorker:
+  RUNNER, OUTPUTS = 'dsp_runner', ()  # The program in ASSETS and its arguments after the model.
+  HANDSHAKE, TABLE = HANDSHAKE, NORMALIZE
+  START_SECONDS = 8.0
+
   def __init__(self, raw_model: bytes, *, directory: Path = ASSETS):
     self.process: subprocess.Popen[bytes] | None = None
     self.listener: subprocess.Popen[bytes] | None = None
     self.errors = tempfile.TemporaryFile()
     try:
-      verify_runtime(directory)
+      self._verify(directory)
       env = dict(os.environ, LD_LIBRARY_PATH=str(directory), ADSP_LIBRARY_PATH=f'{directory};/;/dsp/cdsp')
       runner = str(directory / 'dsp_runner')
       # Our own FastRPC listener, unless one already serves the DSP: with signs on the DSP vision_slc starts one,
@@ -53,22 +57,26 @@ class DSPWorker:
           model.write(raw_model)
           # Linux UAPI values: standalone Python builds may omit these names.
         fcntl.fcntl(fd, getattr(fcntl, 'F_ADD_SEALS', 1033), 0x0f)
-        self.process = subprocess.Popen([runner, f'/proc/self/fd/{fd}'], env=env, pass_fds=(fd,),
+        self.process = subprocess.Popen([str(directory / self.RUNNER), f'/proc/self/fd/{fd}', *self.OUTPUTS], env=env, pass_fds=(fd,),
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, bufsize=0)
         for fd_ in self._pipes():
           os.set_blocking(fd_, False)
-        deadline = time.monotonic() + 8.0
-        self._write(memoryview(np.ascontiguousarray(NORMALIZE, dtype='<f4')).cast('B'), deadline)
+        deadline = time.monotonic() + self.START_SECONDS
+        self._write(memoryview(np.ascontiguousarray(self.TABLE, dtype='<f4')).cast('B'), deadline)
         header = bytearray()
         while len(header) < 64 and not header.endswith(b'\n'):
           header.extend(self._read(1, deadline))
-        if header != HANDSHAKE:
+        if header != self.HANDSHAKE:
           raise RuntimeError(f'Invalid VASM DSP handshake: {header!r}')
       finally:
         os.close(fd)
     except Exception:
       self.close()
       raise
+
+  @staticmethod
+  def _verify(directory: Path) -> None:
+    verify_runtime(directory)
 
   def _pipes(self) -> tuple[int, int]:
     process = self.process

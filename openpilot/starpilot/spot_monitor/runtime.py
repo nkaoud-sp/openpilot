@@ -19,7 +19,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
 from openpilot.starpilot.spot_monitor.inference import DEFAULT_MODEL_PATH, VASMInference
 from openpilot.starpilot.spot_monitor.policy import Annotation, WarningPolicy, WarningState, crop_for_side
-from openpilot.starpilot.spot_monitor.preferences import SavedPreferences, read_preferences
+from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, SavedPreferences, read_preferences
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
 from openpilot.starpilot.drive_state.forward import vision_drive_ready
 
@@ -539,6 +539,10 @@ class VASMRuntime:
 
 
 def main() -> None:
+  if Params().get_bool(TRACKER_KEY):
+    from openpilot.starpilot.spot_monitor import tracker_runtime
+    tracker_runtime.main()
+    return
   os.nice(max(0, 10 - os.getpriority(os.PRIO_PROCESS, 0)))
   from openpilot.cereal import messaging
   from openpilot.cereal.visionipc import VisionStreamType

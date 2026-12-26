@@ -76,21 +76,38 @@ The network is NanoDet-Plus-m (Apache 2.0), a ShuffleNetV2 like V-ASM, cut to on
 one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the windows. Training data is comma10k (MIT): masks from `masksd`
 (cabin) and the fisheye half of `masks2` (wide), turned into boxes with help from YOLOX-l (Apache 2.0).
 
-## Towards the DSP
+## Live on the DSP
 
-`python -m openpilot.tools.vasm_detector.export_dsp detector.onnx OUT.onnx` fixes the batch to the four side windows and
-ends the network at its last convolutions. Decoding the boxes stays on the CPU. Whether SNPE runs every layer on the DSP is
-only known after converting.
+Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v2` and the tracker instead of V-ASM's own models from the
+next drive. It warns through V-ASM's edge bars and never controls the car. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
+`tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
 
-- With `v2`, that model gives the same output. With simulated 8-bit numbers (onnxruntime, not SNPE) the results on the
-  moments above stay the same: trucks 32/32, cars 65/66, close vehicles from the wide camera 37/41 instead of 38/41.
-- The tracker needs about 10 looks a second. At 10 it missed no more whole BSM warnings than at 20; at 5 it did. So all four windows
-  have about 100 ms, for 6.7 times V-ASM's pixels. The real speed is not known yet.
-- Not done: the conversion to a DLC and the live process on the device. The conversion needs `snpe-onnx-to-dlc` and
-  `snpe-dlc-quantize` from an SNPE 1.x SDK that the bundled 1.61 runtime can read; `vasm.dlc` was made with 1.59.0.3230.
-  Of the SDK versions tried at Qualcomm's open download address only 2.22.6 exists, and it has no Hexagon v65 libraries.
-- tinygrad's DSP backend is not a way around it for now: emulated, one window took about 3 billion instructions (1096
-  separate kernels), which is seconds for four windows, and the output did not match onnxruntime's.
+**Not yet run on a comma.** The first status line on the driving screen shows what is unknown: `tracker valid, N ms a look, busy N%`.
+Busy must stay under 100 for the 10 looks a second the tracker needs (at 5 it missed more BSM warnings). The four windows
+are 6.7 times V-ASM's pixels.
+
+Making `starpilot/assets/vision_models/vasm/tracker.dlc`, with the tools of the SNPE 1.59.0.3230 SDK, which also made `vasm.dlc`:
+
+```
+python -m openpilot.tools.vasm_detector.export_dsp detector.onnx dsp.onnx
+snpe-onnx-to-dlc -i dsp.onnx -o float.dlc
+snpe-dlc-quantize --input_dlc float.dlc --input_list calibration.txt --output_dlc tracker.dlc --axis_quant
+CXX=aarch64-linux-gnu-g++ python -m openpilot.starpilot.spot_monitor.build_dsp_runner --assets starpilot/assets/vision_models/vasm --tracker
+```
+
+`export_dsp` fixes the batch to the four windows, ends the network at its last convolutions, and rewrites the layers SNPE would
+compute differently. The calibration list was 60 batches of four windows, normalized float32 in NHWC order.
+
+Checked so far, none of it on a DSP:
+
+- SNPE 1.59 on a PC, 8-bit weights but float activations: scores move by 0.015 on average, 0.065 at worst. At a score of 0.4,
+  trucks 31/32, cars 65/66, close vehicles from the wide camera 38/41. SNPE lists every layer as supported by the DSP.
+- onnxruntime with simulated 8-bit weights and activations: trucks 32/32, cars 65/66, close vehicles 37/41.
+- The device's runner and 1.61 library, emulated on a PC with SNPE's CPU mode: the boxes match the original network's.
+- Four 30-second pieces of a recorded drive through the live loop, with the network in onnxruntime: warnings agree with the offline
+  tracker in 98.5% of the looks.
+
+tinygrad's DSP backend is not an alternative for now: emulated, one window took about 3 billion instructions.
 
 ## Reproduce
 

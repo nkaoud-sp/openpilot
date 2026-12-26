@@ -1,0 +1,9 @@
+{
+  "snpe_version": "1.61.0.3358",
+  "headers_revision": "8b4ddc987ffe67e1a45b118996ad0c2d1c2999d7",
+  "source_sha256": "f49e5c84ccdef120b2aee46c0635a04372d3631e102b6beef0667b51199c4e4e",
+  "files": {
+    "tracker_runner": "1f9214f546dc9fe4c9c835a592d864338424d956cbbb09856405b4da805ab723",
+    "tracker.dlc": "6b0444d4f5f71c213f806a9e15565575bb6ca0b02acdfe2c67cd58b970ac41b5"
+  }
+}
