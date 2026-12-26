@@ -21,7 +21,23 @@ python -m openpilot.tools.vasm_detector.track RECORDING.zip [MORE.zip ...] detec
 On the first recording (one minute, parked, detector `v1`), nine cars passed on the left, four with our traffic and five
 oncoming. All nine were followed as one car from one camera to the other, also at 10 Hz. With 30% of detections removed,
 35 of 36 at 20 Hz and 31 of 36 at 10 Hz. The lens model and the pillar positions come from this same recording, so it is
-not an independent test. Not yet tried: driving, the right side, night, rain, motorcycles.
+not an independent test.
+
+The tracker uses the two cameras and our own speed. It must not use the car's blind-spot sensors (BSM): recordings hold
+them only to check results against.
+
+On 16 minutes of daytime driving, up to 115 km/h, same car and detector:
+
+- BSM warned 24 times (21 left, 3 right). The tracker flagged a car during all 24, V-ASM during 18.
+- On the left the tracker is usually about 3 s later than BSM. BSM sees cars coming from behind; the cameras cannot until
+  they are about 5 m behind us.
+- BSM warned only 3 times on the right, where we were mostly overtaking, so the right side was checked by eye. Most alerts
+  were real vehicles.
+- Trucks are the main weakness. In 96 random right-side moments without an alert, two showed a truck close beside us.
+- False alerts come mostly from walls, barriers and shadows. `TRUSTED` removes some of them; it was chosen on this same
+  drive. Higher values removed more, but also dropped real trucks.
+
+Not yet tried: night, rain, motorcycles, another car.
 
 Known limits: a hand over the cabin camera can look like a car beside us, a car in the second lane can count as the next
 lane for a moment when it first appears, and a car further back than about 5 m is hidden by the rear pillar.

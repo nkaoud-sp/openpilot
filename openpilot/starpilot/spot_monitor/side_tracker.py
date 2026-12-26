@@ -51,6 +51,9 @@ UNLIKELY = 8.0  # A guess this much less likely (log) than the best is dropped.
 GATE = 16.0  # Largest squared mismatch, per measured value, for a detection to belong to a track.
 CONFIRM_HITS = 4
 BIRTH_SCORE, KEEP_SCORE = 0.4, 0.25
+TRUST_TIME = 0.4  # s over which sightings count towards trusting a track.
+TRUSTED = 0.25  # Average score, counting misses in plain view as 0, needed to call the blind spot occupied.
+DOUBTED = 0.12  # A trusted track stays trusted until its score falls below this, so that alerts don't flicker.
 MISSED_VISIBLE = 0.5  # s without a detection while the car should be in plain view.
 MISSED_HIDDEN = 6.0
 MAX_POSITION_ERROR = 3.0  # m (standard deviation) after which a hidden car is given up.
@@ -158,6 +161,9 @@ class Track:
   hits: int = 1
   cameras: dict[str, float] = field(default_factory=dict)  # Last time each camera saw it.
   confirmed: bool = False
+  trust: float = 0.0  # Walls and shadows are seen weakly and on and off, cars clearly and steadily.
+  trusted: bool = False
+  best_score: float = 0.0  # Of this moment, over the cameras.
 
   @property
   def state(self) -> np.ndarray:
@@ -179,10 +185,11 @@ class Track:
       self.hits += 1
     self.last_seen = now
     self.cameras[view.camera] = now
+    self.best_score = max(self.best_score, detection.score)
 
   @property
   def blind_spot(self) -> bool:
-    return self.state[2] < NEXT_LANE and self.state[0] - LENGTH / 2 < ALERT_AHEAD and self.state[0] + LENGTH / 2 > ALERT_BEHIND
+    return self.trusted and self.state[2] < NEXT_LANE and self.state[0] - LENGTH / 2 < ALERT_AHEAD and self.state[0] + LENGTH / 2 > ALERT_BEHIND
 
   def heading(self, ego_speed: float) -> str:
     """The car's own motion: with our traffic, against it, or parked."""
@@ -211,7 +218,7 @@ class SideTracker:
       cost, s = min(costs)
       guesses.append(Guess(np.array([view.sign * s, 0.0, y]), np.diag([4.0, FIRST_SPEED ** 2, (0.2 * y) ** 2]), -0.5 * cost))
     guesses.sort(key=lambda guess: -guess.weight)
-    track = Track(self.next_id, guesses, now, now, cameras={view.camera: now})
+    track = Track(self.next_id, guesses, now, now, cameras={view.camera: now}, best_score=detection.score)
     self.next_id += 1
     return track
 
@@ -238,9 +245,16 @@ class SideTracker:
           continue
         self.tracks.append(self._start(detection, view, now))
     for track in self.tracks:
+      if track.last_seen == now or self._in_view(track):
+        track.trust += (track.best_score - track.trust) * (1 - np.exp(-(dt or 0.05) / TRUST_TIME))
+      track.trusted = track.trust > (DOUBTED if track.trusted else TRUSTED)
+      track.best_score = 0.0
       track.confirmed |= track.hits >= CONFIRM_HITS
     self.tracks = [t for t in self.tracks if self._alive(t, now)]
     return [t for t in self.tracks if t.confirmed]
+
+  def _in_view(self, track: Track) -> bool:
+    return max(visible(track.state, view) for view in self.views) > 10
 
   def _alive(self, track: Track, now: float) -> bool:
     missed = now - track.last_seen
@@ -248,6 +262,5 @@ class SideTracker:
       return missed < 0.15
     if missed < MISSED_VISIBLE:
       return True
-    in_view = max(visible(track.state, view) for view in self.views) > 10
     between = abs(track.state[0]) < 6
-    return not in_view and between and missed < MISSED_HIDDEN and track.covariance[0, 0] < MAX_POSITION_ERROR ** 2
+    return not self._in_view(track) and between and missed < MISSED_HIDDEN and track.covariance[0, 0] < MAX_POSITION_ERROR ** 2

@@ -109,3 +109,12 @@ def test_boxes_become_bearings_on_the_mirrored_side():
 
 def test_views_leave_only_a_few_degrees_hidden():
   assert 180 - sum(view.outer for view in LEFT) < 15
+
+
+@pytest.mark.parametrize("score, counts", [(0.9, True), (0.1, False)])
+def test_only_what_the_detector_is_sure_of_fills_the_blind_spot(score, counts):
+  tracker, tracks = SideTracker(LEFT), []
+  for i in range(60):
+    seen = {camera: [Detection(d.inner, d.outer, d.height, score) for d in found] for camera, found in see(-1.0, 3.0).items()}
+    tracks = tracker.step(i / 20, seen)
+  assert any(track.blind_spot for track in tracks) == counts
