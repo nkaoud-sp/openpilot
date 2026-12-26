@@ -1,0 +1,111 @@
+from copy import deepcopy
+
+import numpy as np
+import pytest
+
+from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, CONFIRM_HITS, VIEWS, Detection, SideTracker, expected, from_box
+from openpilot.starpilot.spot_monitor.side_windows import WINDOWS
+
+LEFT = VIEWS["left"]
+
+
+def see(s, y, rng=None, least=6.0):
+  """What a perfect detector would report for a car here, cut off by the pillars, with a real detector's jitter."""
+  result = {}
+  for view in LEFT:
+    inner, outer, height = expected(np.array([s, 0.0, y]), view)
+    inner, outer = max(inner, view.inner), min(outer, view.outer)
+    noise = rng.normal(0, (1.0, 1.0, 0.1)) if rng is not None else np.zeros(3)
+    if outer - inner > least and np.exp(height) > 0.04:
+      result[view.camera] = [Detection(max(inner + noise[0], view.inner), min(outer + noise[1], view.outer), np.exp(height + noise[2]), 0.9)]
+  return result
+
+
+def drive(position, seconds, y=3.0, hz=20, seed=0, hide=lambda t: False, speed=lambda t: 0.0):
+  tracker, rng, frames = SideTracker(LEFT), np.random.default_rng(seed), []
+  for i in range(int(seconds * hz)):
+    t = i / hz
+    tracks = tracker.step(t, {} if hide(t) else see(position(t), y, rng), speed(t))
+    frames.append((t, position(t), deepcopy(tracks)))
+  return frames
+
+
+def ids(frames):
+  return {track.id for _, _, tracks in frames for track in tracks}
+
+
+@pytest.mark.parametrize("hz", [10, 20])
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("speed", [-12.0, -3.0, 1.5, 4.0, 12.0])
+def test_one_passing_car_is_one_track_in_the_right_place(speed, seed, hz):
+  seconds = 36 / abs(speed)
+  frames = drive(lambda t: (-12 if speed > 0 else 24) + speed * t, seconds, hz=hz, seed=seed)
+  assert len(ids(frames)) == 1
+  seen = [(s, tracks) for _, s, tracks in frames if see(s, 3.0)]
+  followed = seen[CONFIRM_HITS:]  # From its fourth sighting, give or take one, until it is out of view.
+  assert all(len(tracks) == 1 for _, tracks in followed)
+  assert np.median([abs(tracks[0].state[0] - s) for s, tracks in followed if -5 < s < 2]) < 1.0
+
+
+def test_car_that_stays_beside_us_stays_in_the_blind_spot():
+  frames = drive(lambda t: max(20 - 4 * t, -1.0), 60)
+  settled = [tracks for t, _, tracks in frames if t > 7]
+  assert len(ids(frames)) == 1
+  assert all(len(tracks) == 1 and tracks[0].blind_spot for tracks in settled)
+
+
+def test_car_missed_for_a_moment_beside_us_is_predicted_not_lost():
+  frames = drive(lambda t: 12 - 3 * t, 6, hide=lambda t: 4.0 < t < 4.4)
+  hidden = [(t, tracks) for t, _, tracks in frames if 4.05 < t < 4.4]
+  assert all(len(tracks) == 1 and tracks[0].blind_spot and tracks[0].last_seen < t for t, tracks in hidden)
+  assert len(ids(frames)) == 1
+
+
+def test_car_that_is_gone_is_dropped():
+  frames = drive(lambda t: -1.0, 10, hide=lambda t: t > 5)
+  assert all(not tracks for t, _, tracks in frames if t > 6)
+
+
+def test_second_lane_is_not_the_blind_spot():
+  frames = drive(lambda t: -10 + 4 * t, 6, y=6.5)
+  counted = [any(track.blind_spot for track in tracks) for _, s, tracks in frames if s > -4]
+  assert np.mean(counted) < 0.1
+
+
+def test_two_cars_crossing_beside_us_keep_their_identity():
+  tracker, rng, seen = SideTracker(LEFT), np.random.default_rng(1), {}
+  for i in range(60):
+    t = i / 20
+    ours, other = see(-14 + 9 * t, 3.0, rng), see(16 - 11 * t, 12.0, rng)
+    for track in tracker.step(t, {c: ours.get(c, []) + other.get(c, []) for c in ("wide", "cabin")}):
+      seen.setdefault(track.id, []).append(track.state.copy())
+  long = [states for states in seen.values() if len(states) > 25]
+  assert sorted(np.sign(states[-1][1]) for states in long) == [-1, 1]
+
+
+def test_our_own_braking_is_not_the_other_cars():
+  # We brake from 20 to 10 m/s at 5 m/s^2 beside a car that keeps 20 m/s.
+  def ours(t):
+    return float(np.clip(20 - 5 * (t - 2), 10, 20))
+
+  def gap(t):
+    return -4.0 + (0 if t < 2 else 2.5 * (t - 2) ** 2 if t < 4 else 10 + 10 * (t - 4))
+
+  frames = drive(gap, 5, speed=ours)
+  _, s, tracks = frames[-1]
+  assert len(ids(frames)) == 1
+  assert tracks[0].heading(ours(5)) == "along" and abs(tracks[0].state[1] - 10) < 1.5 and abs(tracks[0].state[0] - s) < 2
+
+
+def test_boxes_become_bearings_on_the_mirrored_side():
+  # The outer edge of each window is the edge of the frame's view of that side.
+  for side, cameras in CAMERA_SIDES.items():
+    for camera, window in cameras.items():
+      x0, _, x1, _ = WINDOWS[camera, window]
+      outer = 0 if x0 + x1 < 1928 else 320
+      detection = from_box(np.array([min(outer, 100), 100, max(outer, 100), 150, 0.8]), camera, side)
+      assert detection.outer == pytest.approx(np.degrees((964 - x0 if outer == 0 else x1 - 964) / 567), abs=0.01)
+
+
+def test_views_leave_only_a_few_degrees_hidden():
+  assert 180 - sum(view.outer for view in LEFT) < 15

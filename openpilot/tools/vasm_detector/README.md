@@ -10,6 +10,22 @@ makes one zip per recording in `/data/media/0/vasm_recordings` (`starpilot/spot_
 side windows, speed, steering, blinkers, the car's own blind-spot sensors and V-ASM's output. With Settings > Developer >
 "copyparty Service" on, download it from `http://DEVICE_IP:8080/vasm`. Recordings can show people and plates: do not commit them.
 
+## Tracking
+
+`starpilot/spot_monitor/side_tracker.py` follows each car in metres across both cameras. To see it on a recording:
+
+```
+python -m openpilot.tools.vasm_detector.track RECORDING.zip detector.onnx OUT.mp4
+```
+
+On the first recording (one minute, parked, detector `v1`), nine cars passed on the left, four with our traffic and five
+oncoming. All nine were followed as one car from one camera to the other, also at 10 Hz. With 30% of detections removed,
+35 of 36 at 20 Hz and 31 of 36 at 10 Hz. The lens model and the pillar positions come from this same recording, so it is
+not an independent test. Not yet tried: driving, the right side, night, rain, motorcycles.
+
+Known limits: a hand over the cabin camera can look like a car beside us, a car in the second lane can count as the next
+lane for a moment when it first appears, and a car further back than about 5 m is hidden by the rear pillar.
+
 ## Model
 
 The network is NanoDet-Plus-m (Apache 2.0), a ShuffleNetV2 like V-ASM, cut to one class and 320x256 input. It looks at
