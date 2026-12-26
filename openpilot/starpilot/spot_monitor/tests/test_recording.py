@@ -1,3 +1,4 @@
+from collections import Counter
 import gzip
 import json
 import os
@@ -71,11 +72,14 @@ def segment(tmp_path):
 def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
   out = tmp_path / "out"
   out.mkdir()
-  routes = export.recorded_segments(segment.parent)
-  assert routes == {"00000001--abcdef0123": [segment]}
-  target = export.export_route("00000001--abcdef0123", [segment], out)
+  assert export.recorded_segments(segment.parent) == {"00000001--abcdef0123": [segment]}
+  (out / export.WORK).mkdir()
+  progress = []
+  export.export_all(segment.parent, out, Counter(), progress.append)
+  assert progress == ["0 / 1", "1 / 1", ""]
+  target = out / "00000001--abcdef0123--3-3.zip"
   assert export.recorded_segments(segment.parent) == {}  # Not exported twice.
-  assert sorted(p.name for p in out.iterdir()) == [target.name]
+  assert sorted(p.name for p in out.rglob("*")) == [export.WORK, target.name]
   assert (segment / "dcamera.hevc").exists()
   with zipfile.ZipFile(target) as archive:
     assert set(archive.namelist()) == {"recording.json", "3/log.json.gz"} | {f"3/{c}_{s}.mp4" for c, s in WINDOWS}
@@ -133,6 +137,67 @@ def test_only_finished_recorded_segments_in_number_order(tmp_path):
   (tmp_path / "boot").mkdir()
   assert [p.name for p in export.recorded_segments(tmp_path)["r"]] == ["r--2", "r--10"]
   assert export.recorded_segments(tmp_path / "missing") == {}
+
+
+def test_power_cut_leaves_a_lock_that_goes_stale(tmp_path):
+  path = tmp_path / "r--0"
+  path.mkdir()
+  setxattr(str(path), SEGMENT_ATTR, b"1")
+  (path / "rlog.lock").touch()
+  assert export.recorded_segments(tmp_path) == {}
+  os.utime(path / "rlog.lock", (0, 0))
+  assert export.recorded_segments(tmp_path) == {"r": [path]}
+
+
+@pytest.fixture
+def long_drive(tmp_path, monkeypatch):
+  """Twelve recorded minutes and an older drive, with a stand-in for the slow video work."""
+  for name in [f"00000002--b--{n}" for n in range(12)] + ["00000001--a--0"]:
+    (tmp_path / "log" / name).mkdir(parents=True)
+    setxattr(str(tmp_path / "log" / name), SEGMENT_ATTR, b"1")
+  (tmp_path / "out" / export.WORK).mkdir(parents=True)
+  exported = []
+  def quick(segment, output):
+    exported.append(segment.name)
+    output.mkdir()
+    (output / "wide_left.mp4").write_text(segment.name)
+    if quick.stop_at == segment.name:
+      raise quick.error
+    return []
+  quick.stop_at, quick.error = "", KeyboardInterrupt()
+  monkeypatch.setattr(export, "export_segment", quick)
+  return tmp_path / "log", tmp_path / "out", exported, quick
+
+
+def zips(out):
+  return sorted(p.name for p in out.glob("*.zip"))
+
+
+def test_long_drive_becomes_parts_and_resumes_after_the_car_starts(long_drive):
+  log, out, exported, quick = long_drive
+  quick.stop_at = "00000002--b--7"
+  with pytest.raises(KeyboardInterrupt):
+    export.export_all(log, out, Counter())
+  assert zips(out) == ["00000002--b--0-4.zip"]  # The first five minutes are ready already.
+  exported.clear()
+  quick.stop_at = ""
+  export.export_all(log, out, Counter())
+  assert exported == [f"00000002--b--{n}" for n in range(7, 12)] + ["00000001--a--0"]  # Not 0-6 again, and newest first.
+  assert zips(out) == ["00000001--a--0-0.zip", "00000002--b--0-4.zip", "00000002--b--10-11.zip", "00000002--b--5-9.zip"]
+  with zipfile.ZipFile(out / "00000002--b--5-9.zip") as archive:
+    assert archive.namelist() == ["recording.json"] + [f"{n}/wide_left.mp4" for n in range(5, 10)]
+    assert archive.read("7/wide_left.mp4") == b"00000002--b--7"
+  assert not list((out / export.WORK).iterdir())
+
+
+def test_one_bad_recording_does_not_stop_the_rest_or_retry_forever(long_drive):
+  log, out, exported, quick = long_drive
+  quick.stop_at, quick.error = "00000002--b--6", RuntimeError("bad")
+  failures = Counter()
+  for _ in range(6):
+    export.export_all(log, out, failures)
+  assert exported.count("00000002--b--6") == export.MAX_FAILURES
+  assert zips(out) == ["00000001--a--0-0.zip", "00000002--b--0-4.zip", "00000002--b--10-11.zip"]
 
 
 def test_prune_keeps_the_newest(tmp_path):

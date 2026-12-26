@@ -6,7 +6,7 @@ tracking a car from one camera to the other. Offline tooling only. Nothing here 
 ## Recordings
 
 Settings > Tweaks > "Record for V-ASM" records all three cameras, parked or driving. While parked afterwards, the device
-makes one zip per recording in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
+makes one zip per five minutes in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
 side windows, speed, steering, blinkers, the car's own blind-spot sensors and V-ASM's output. With Settings > Developer >
 "copyparty Service" on, download it from `http://DEVICE_IP:8080/vasm`. Recordings can show people and plates: do not commit them.
 
@@ -15,7 +15,7 @@ side windows, speed, steering, blinkers, the car's own blind-spot sensors and V-
 `starpilot/spot_monitor/side_tracker.py` follows each car in metres across both cameras. To see it on a recording:
 
 ```
-python -m openpilot.tools.vasm_detector.track RECORDING.zip detector.onnx OUT.mp4
+python -m openpilot.tools.vasm_detector.track RECORDING.zip [MORE.zip ...] detector.onnx OUT.mp4
 ```
 
 On the first recording (one minute, parked, detector `v1`), nine cars passed on the left, four with our traffic and five

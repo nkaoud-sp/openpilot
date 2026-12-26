@@ -408,9 +408,10 @@ def hardware_thread(end_event, hw_queue) -> None:
       except Exception:
         pass
 
-    # camerad is pinned to a core that power save turns off, so a parked V-ASM recording holds it off
+    # camerad is pinned to a core that power save turns off, so a parked V-ASM recording holds it off.
+    # So does making the shareable copies, which would otherwise take far longer.
     should_pwrsave = not onroad_conditions["ignition"] and msg.deviceState.screenBrightnessPercent < 1e-3 and \
-                     not params.get_bool("VASMRecording")
+                     not params.get_bool("VASMRecording") and not params.get("VASMExportProgress")
     if should_pwrsave != pwrsave or (count == 0):
       HARDWARE.set_power_save(should_pwrsave)
     pwrsave = should_pwrsave

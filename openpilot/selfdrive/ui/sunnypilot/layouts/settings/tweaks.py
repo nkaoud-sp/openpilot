@@ -14,7 +14,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launc
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
-from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING
+from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING, PROGRESS_KEY as VASM_EXPORT_PROGRESS
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
 from openpilot.starpilot.spot_monitor.display import (confidence_shown, debug_shown, feeds_shown, indicators_shown,
                                                        set_confidence_shown, set_debug_shown, set_feeds_shown,
@@ -124,12 +124,13 @@ class TweaksLayout(Widget):
       callback=self._on_vasm_toggled,
       enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
     )
+    self._vasm_export_progress = ""
     self._vasm_record = toggle_item_sp(
-      title=lambda: tr("Record for V-ASM"),
+      title=self._vasm_record_title,
       description=lambda: tr("Record all three cameras to build and test V-ASM, including the driver camera, which shows you and your " +
                             "passengers. Works parked or driving, with or without sunnypilot engaged; if a drive is already being " +
                             "recorded, the driver camera joins within a minute. Stops when you turn it off, when the drive ends, or " +
-                            "after an hour parked. Small shareable copies are then made while parked."),
+                            "after an hour parked. Small shareable copies are then made while parked, one per five minutes."),
       initial_state=False,
       callback=lambda enabled: ui_state.params.put_bool(VASM_RECORDING, enabled),
     )
@@ -251,11 +252,16 @@ class TweaksLayout(Widget):
     self._vasm_refresh_s = now
     self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
     self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
+    self._vasm_export_progress = ui_state.params.get(VASM_EXPORT_PROGRESS) or ""
     self._vasm_record.action_item.set_state(ui_state.params.get_bool(VASM_RECORDING))
     self._vasm_show_edge_bars.action_item.set_state(indicators_shown(ui_state.params))
     self._vasm_show_confidence.action_item.set_state(confidence_shown(ui_state.params))
     self._vasm_show_debug.action_item.set_state(debug_shown(ui_state.params))
     self._vasm_show_feeds.action_item.set_state(feeds_shown(ui_state.params))
+
+  def _vasm_record_title(self) -> str:
+    title = tr("Record for V-ASM")
+    return f"{title} ({tr('copying')} {self._vasm_export_progress} min)" if self._vasm_export_progress else title
 
   @staticmethod
   def _on_use_c4_ui(state: bool):

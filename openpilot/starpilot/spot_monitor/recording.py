@@ -12,6 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.system.loggerd.xattr_cache import getxattr
 
 KEY = "VASMRecording"
+PROGRESS_KEY = "VASMExportProgress"  # "3 / 30" minutes while shareable copies are being made, otherwise empty.
 SEGMENT_ATTR = "user.vasm_recording"  # Set by loggerd.cc on each recorded segment directory.
 PARKED_LIMIT_SECONDS = 60 * 60  # A forgotten parked recording would drain the car battery and fill the disk.
 

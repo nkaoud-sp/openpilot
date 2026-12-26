@@ -1,4 +1,4 @@
-"""Run the detector and side tracker over a "Record for V-ASM" zip: python -m ...track RECORDING.zip detector.onnx OUT.mp4
+"""Run the detector and side tracker over a "Record for V-ASM" zip: python -m ...track RECORDING.zip [MORE.zip ...] detector.onnx OUT.mp4
 
 Prints every car that was in a blind spot or passed from one camera to the other, and draws them over the video next to a
 view from above. The driver is cropped out, but the video still shows other people's cars.
@@ -76,14 +76,15 @@ def draw_map(tracks: dict, now: float, ego: float) -> np.ndarray:
 
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("recording", type=Path)
+  parser.add_argument("recording", type=Path, nargs="+", help="zips of one drive")
   parser.add_argument("model")
   parser.add_argument("output", type=Path)
   args = parser.parse_args()
   with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
-    with zipfile.ZipFile(args.recording) as archive:
-      archive.extractall(root)
+    for recording in args.recording:
+      with zipfile.ZipFile(recording) as archive:
+        archive.extractall(root)
     run(root, args.model, args.output)
 
 

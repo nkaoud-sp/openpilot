@@ -1,11 +1,12 @@
-"""Turn V-ASM recordings into one small zip per recording, while parked.
+"""Turn V-ASM recordings into small zips, one per five minutes, while parked.
 
 A raw recording is about 225 MB a minute. The export keeps the four side windows the tracker needs, the car's motion, and
 what V-ASM and the car's own blind-spot sensors said. It leaves out location, sound, VIN and the rest of the cabin; the
 cabin windows can still show part of the people in the front seats. Originals stay in the log folder.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Callable
 import gzip
 import json
 import os
@@ -21,8 +22,9 @@ import zstandard
 
 from openpilot.cereal import log
 from openpilot.common.hardware.hw import Paths
+from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.starpilot.spot_monitor.recording import exports_root, is_recorded
+from openpilot.starpilot.spot_monitor.recording import PROGRESS_KEY, exports_root, is_recorded
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS, windows_for
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 
@@ -33,22 +35,30 @@ OUTPUT_SIZE = (640, 512)  # Twice the detector's input, so labels can be made fr
 CAR_STATE_EVERY = 5  # 100 Hz to the cameras' 20 Hz.
 MAX_EXPORTS_BYTES = 10 * 1024 ** 3
 IDLE_SECONDS = 10
+PART_SEGMENTS = 5  # Minutes per zip.
+WORK = ".work"
+MAX_FAILURES = 3
+STALE_LOCK_SECONDS = 120
 
 
 def recorded_segments(root: Path) -> dict[str, list[Path]]:
-  """Finished recorded segments that still need exporting, by route, in order."""
+  """Finished recorded segments that still need exporting, by route, in order, newest drive first."""
   routes: dict[str, list[Path]] = defaultdict(list)
   for path in root.iterdir() if root.is_dir() else ():
     route, _, number = path.name.rpartition("--")
     try:
       if not route or not number.isdigit() or not is_recorded(path) or getxattr(str(path), EXPORTED_ATTR) is not None:
         continue
-      if any(name.endswith(".lock") for name in os.listdir(path)):
+      # A power cut leaves a lock behind for good. What was written before it is still worth having.
+      locks = any(name.endswith(".lock") for name in os.listdir(path))
+      last_write = max((p.stat().st_mtime for p in path.iterdir()), default=0)
+      if locks and time.time() - last_write < STALE_LOCK_SECONDS:  # noqa: TID251 -- file times are wall clock
         continue
     except OSError:  # The deleter got there first.
       continue
     routes[route].append(path)
-  return {route: sorted(paths, key=lambda p: int(p.name.rpartition("--")[2])) for route, paths in sorted(routes.items())}
+  newest_first = sorted(routes.items(), reverse=True)  # Route names start with a counter.
+  return {route: sorted(paths, key=lambda p: int(p.name.rpartition("--")[2])) for route, paths in newest_first}
 
 
 def frame_size(video: Path) -> tuple[int, int]:
@@ -132,27 +142,45 @@ def export_segment(segment: Path, output: Path) -> list[str]:
   return problems
 
 
-def export_route(route: str, segments: list[Path], root: Path) -> Path:
-  work = root / f".{route}"
-  shutil.rmtree(work, ignore_errors=True)
-  problems = []
+def parts(segments: list[Path]) -> list[list[Path]]:
+  """Fixed groups of minutes, so a long drive becomes several zips and the first is ready early."""
+  groups: dict[int, list[Path]] = defaultdict(list)
   for segment in segments:
-    problems += export_segment(segment, work / segment.name.rpartition("--")[2])
-  (work / "recording.json").write_text(json.dumps({"version": 1, "route": route, "segments": [s.name for s in segments],
-                                                    "windows": [f"{c}_{s}" for c, s in WINDOWS], "problems": problems}, indent=2))
-  target = root / f"{route}.zip"
-  if target.exists():  # Part of this route was exported before, for example up to a power loss.
-    target = root / f"{route}--from{segments[0].name.rpartition('--')[2]}.zip"
+    groups[int(segment.name.rpartition("--")[2]) // PART_SEGMENTS].append(segment)
+  return [groups[k] for k in sorted(groups)]
+
+
+def export_part(segments: list[Path], root: Path, on_segment: Callable[[], None] = lambda: None) -> Path:
+  """Export these segments into one zip. Finished segments are kept, so starting the car only costs the one in progress."""
+  work = root / WORK
+  for segment in segments:
+    if not (work / segment.name).is_dir():
+      unfinished = work / "unfinished"
+      shutil.rmtree(unfinished, ignore_errors=True)
+      problems = export_segment(segment, unfinished)
+      (unfinished / "problems.json").write_text(json.dumps(problems))
+      unfinished.rename(work / segment.name)
+      for problem in problems:
+        cloudlog.warning(f"V-ASM export: {problem}")
+    on_segment()
+
+  route = segments[0].name.rpartition("--")[0]
+  first, last = (s.name.rpartition("--")[2] for s in (segments[0], segments[-1]))
+  target = root / f"{route}--{first}-{last}.zip"
+  problems = [x for s in segments for x in json.loads((work / s.name / "problems.json").read_text())]
   partial = target.with_suffix(".partial")
   with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as archive:
-    for file in sorted(p for p in work.rglob("*") if p.is_file()):
-      archive.write(file, file.relative_to(work))
+    archive.writestr("recording.json", json.dumps({"version": 1, "route": route, "segments": [s.name for s in segments],
+                                                   "windows": [f"{c}_{s}" for c, s in WINDOWS], "problems": problems}, indent=2))
+    for segment in segments:
+      for file in sorted((work / segment.name).iterdir()):
+        if file.name != "problems.json":
+          archive.write(file, f"{segment.name.rpartition('--')[2]}/{file.name}")
   partial.replace(target)
   for segment in segments:
-    setxattr(str(segment), EXPORTED_ATTR, b"1")
-  shutil.rmtree(work, ignore_errors=True)
-  for problem in problems:
-    cloudlog.warning(f"V-ASM export: {problem}")
+    if segment.is_dir():
+      setxattr(str(segment), EXPORTED_ATTR, b"1")
+    shutil.rmtree(work / segment.name, ignore_errors=True)
   return target
 
 
@@ -166,20 +194,48 @@ def prune(root: Path, limit: int = MAX_EXPORTS_BYTES) -> None:
       path.unlink()
 
 
+def export_all(log_root: Path, root: Path, failures: Counter, on_progress: Callable[[str], None] = lambda text: None) -> None:
+  """Export everything that is waiting, newest drive first."""
+  waiting = [part for segments in recorded_segments(log_root).values() for part in parts(segments) if failures[part[0].name] < MAX_FAILURES]
+  total, done = sum(map(len, waiting)), 0
+
+  def advance():
+    nonlocal done
+    done += 1
+    on_progress(f"{done} / {total}")
+
+  if waiting:
+    on_progress(f"0 / {total}")
+  for part in waiting:
+    before = done
+    try:
+      cloudlog.info(f"V-ASM export: {export_part(part, root, advance)}")
+    except Exception:  # Disk full, or a segment deleted meanwhile. One bad recording must not stop the others.
+      cloudlog.exception(f"V-ASM export failed for {part[0].name}")
+      failures[part[0].name] += 1
+      done = before + len(part)
+    prune(root)
+  if waiting:
+    on_progress("")
+
+
 def main() -> None:
   os.nice(19)
   root = exports_root()
-  root.mkdir(parents=True, exist_ok=True)
+  (root / WORK).mkdir(parents=True, exist_ok=True)
   for leftover in root.glob("*.partial"):
     leftover.unlink()
-  while True:
-    for route, segments in recorded_segments(Path(Paths.log_root())).items():
-      try:
-        cloudlog.info(f"V-ASM export: {export_route(route, segments, root)}")
-      except OSError:  # Disk full, or a segment deleted meanwhile; the next pass starts over.
-        cloudlog.exception(f"V-ASM export failed for {route}")
-      prune(root)
-    time.sleep(IDLE_SECONDS)
+  for leftover in root.glob(".0*"):  # Half-made whole-drive exports, from before exports came in parts.
+    shutil.rmtree(leftover, ignore_errors=True)
+  params = Params()
+  failures: Counter = Counter()
+  try:
+    params.remove(PROGRESS_KEY)
+    while True:
+      export_all(Path(Paths.log_root()), root, failures, lambda text: params.put(PROGRESS_KEY, text))
+      time.sleep(IDLE_SECONDS)
+  finally:
+    params.remove(PROGRESS_KEY)
 
 
 if __name__ == "__main__":
