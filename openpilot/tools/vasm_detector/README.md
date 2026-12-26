@@ -76,6 +76,18 @@ The network is NanoDet-Plus-m (Apache 2.0), a ShuffleNetV2 like V-ASM, cut to on
 one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the windows. Training data is comma10k (MIT): masks from `masksd`
 (cabin) and the fisheye half of `masks2` (wide), turned into boxes with help from YOLOX-l (Apache 2.0).
 
+## Towards the DSP
+
+`python -m openpilot.tools.vasm_detector.export_dsp detector.onnx OUT.onnx` fixes the batch to the four side windows and
+ends the network at its last convolutions. Decoding the boxes stays on the CPU. Whether SNPE runs every layer on the DSP is
+only known after converting.
+
+- With `v2`, that model gives the same output. With simulated 8-bit numbers (onnxruntime, not SNPE) the results on the
+  moments above stay the same: trucks 32/32, cars 65/66, close vehicles from the wide camera 37/41 instead of 38/41.
+- The tracker needs about 10 looks a second. At 10 it missed no more whole BSM warnings than at 20; at 5 it did. So all four windows
+  have about 100 ms, for 6.7 times V-ASM's pixels. The real speed is not known yet.
+- Not done: the conversion to a DLC, which needs Qualcomm's converter, and the live process on the device.
+
 ## Reproduce
 
 Needs `torch onnx onnxruntime onnx2torch opencv-python-headless`. Run from the repository root. About an hour on four CPU cores.
