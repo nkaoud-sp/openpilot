@@ -37,6 +37,16 @@ On 16 minutes of daytime driving, up to 115 km/h, same car and detector:
 - False alerts come mostly from walls, barriers and shadows. `TRUSTED` removes some of them; it was chosen on this same
   drive. Higher values removed more, but also dropped real trucks.
 
+A further 17 minutes of the same drive, not used to choose any setting:
+
+- BSM warned 18 times (13 left, 5 right). The tracker flagged a car during all 18, V-ASM during 16.
+- Judged by eye from one frame each, about 8 of the 59 other right-side alerts and 2 of 9 on the left had no vehicle
+  there. The longest, 21 s, was a wall the wide detector kept reporting next to the pillar.
+- `TRUSTED` removed 14 alerts. None of them showed a vehicle beside us.
+- Two of 96 random right-side moments without an alert showed a truck nearby; none of 96 on the left showed a close vehicle.
+
+YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
+
 Not yet tried: night, rain, motorcycles, another car.
 
 Known limits: a hand over the cabin camera can look like a car beside us, a car in the second lane can count as the next
