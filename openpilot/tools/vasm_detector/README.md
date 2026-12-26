@@ -45,6 +45,24 @@ A further 17 minutes of the same drive, not used to choose any setting:
 - `TRUSTED` removed 14 alerts. None of them showed a vehicle beside us.
 - Two of 96 random right-side moments without an alert showed a truck nearby; none of 96 on the left showed a close vehicle.
 
+The numbers above are for detector `v1`, trained on comma10k only, with the settings of that time. Detector `v2` adds 1,898
+frames of a third drive, labelled by eye (`train --extra FOLDER --epochs 16`). On all 33 minutes above, none of them trained on:
+
+| | `v1` | `v2` |
+|---|---|---|
+| Trucks found in the right cabin window, at 0.4 | 16/32 | 32/32 |
+| Cars found in the right cabin window, at 0.4 | 61/66 | 65/66 |
+| Close vehicles found by the wide camera, right, at 0.4 | 33/41 | 38/41 |
+| Empty moments flagged, cabin / wide, at 0.4 | 0/581, 10/295 | 9/581, 17/295 |
+| BSM warnings during which the tracker flagged a car | 42/42 | 41/42 |
+
+- The moments were labelled by eye before `v2` existed. A few "empty" wide ones turned out to hold a vehicle.
+- `v2` is surer of real cars, but also marks walls and fences that fill the window, so `TRUSTED` went from 0.25 to 0.45 and
+  `TRUST_TIME` from 0.4 to 0.25 s. That was chosen on these same drives. It removes most of the false alerts `v2` adds,
+  and three short alerts on real vehicles, one of them close beside us (29:29).
+- The missed warning (28:14.8): a close car took over the track of a farther one, so it was placed too far away.
+- On comma10k's held-out windows `v2` is about the same: AP50 0.739 cabin, 0.599 wide.
+
 YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
 
 Not yet tried: night, rain, motorcycles, another car.
