@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+pytest.importorskip("cv2")
 pytest.importorskip("onnxruntime")
 
 from openpilot.tools.vasm_detector.crops import FRAME_SIZE, INPUT_SIZE, WINDOWS, crop
