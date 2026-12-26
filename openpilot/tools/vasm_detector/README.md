@@ -86,7 +86,11 @@ only known after converting.
   moments above stay the same: trucks 32/32, cars 65/66, close vehicles from the wide camera 37/41 instead of 38/41.
 - The tracker needs about 10 looks a second. At 10 it missed no more whole BSM warnings than at 20; at 5 it did. So all four windows
   have about 100 ms, for 6.7 times V-ASM's pixels. The real speed is not known yet.
-- Not done: the conversion to a DLC, which needs Qualcomm's converter, and the live process on the device.
+- Not done: the conversion to a DLC and the live process on the device. The conversion needs `snpe-onnx-to-dlc` and
+  `snpe-dlc-quantize` from an SNPE 1.x SDK that the bundled 1.61 runtime can read; `vasm.dlc` was made with 1.59.0.3230.
+  Of the SDK versions tried at Qualcomm's open download address only 2.22.6 exists, and it has no Hexagon v65 libraries.
+- tinygrad's DSP backend is not a way around it for now: emulated, one window took about 3 billion instructions (1096
+  separate kernels), which is seconds for four windows, and the output did not match onnxruntime's.
 
 ## Reproduce
 
