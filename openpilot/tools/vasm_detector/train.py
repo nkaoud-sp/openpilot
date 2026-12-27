@@ -149,7 +149,7 @@ def loss(output, truths, ignores, cells):
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("data", type=Path)
-  parser.add_argument("pretrained", help="nanodet-plus-m_320.onnx")
+  parser.add_argument("pretrained", help="nanodet-plus-m_320.onnx, or an earlier OUTPUT to go on from")
   parser.add_argument("output", type=Path)
   parser.add_argument("--extra", type=Path, nargs="*", default=[], help="more labelled folders like data, used only for training")
   parser.add_argument("--epochs", type=int, default=30)
@@ -164,10 +164,12 @@ def main() -> None:
   train += [(folder, r) for folder in args.extra for r in json.loads((folder / "labels.json").read_text())]
   images = [cv2.imread(str(folder / "images" / r["file"])) for folder, r in train]
   train = [r for _, r in train]
-  # Occupied windows, and close vehicles above all, are the minority that matters.
-  odds = np.array([2.0 if any(b[3] - b[1] >= 40 for b in r["boxes"]) else 1.0 for r in train])
+  # Close vehicles are the minority that matters, and so are empty windows that an earlier detector got wrong ("hard").
+  odds = np.array([2.0 if r.get("hard") or any(b[3] - b[1] >= 40 for b in r["boxes"]) else 1.0 for r in train])
   torch.manual_seed(0)
-  rng, graph, cells = np.random.default_rng(0), adapt(onnx.load(args.pretrained)), grid()
+  rng, graph, cells = np.random.default_rng(0), onnx.load(args.pretrained), grid()
+  if graph.graph.output[0].type.tensor_type.shape.dim[-1].dim_value != 1 + 4 * BINS:
+    graph = adapt(graph)
   net = convert(graph)
   weights = {k: p for k, p in net.named_parameters() if p.requires_grad}
   average = {k: p.detach().clone() for k, p in weights.items()}
