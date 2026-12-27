@@ -39,9 +39,9 @@ def test_a_recording_plays_at_the_trackers_speed(tmp_path):
     return {key: np.zeros((0, 5)) for key in crops}
 
   results = bench.replay(tmp_path, detector, pace=False)
-  assert [r["video"] for r in results] == list(range(0, FRAMES, 2))
-  np.testing.assert_allclose(seen, range(20, 140, 20), atol=3)  # Every other picture, each with its own log entry.
-  assert "6 looks" in bench.summary(results) and "left: 0.0 (the car's own sensor: 0.6)" in bench.summary(results)
+  assert [r["video"] for r in results] == list(range(0, FRAMES, 3))
+  np.testing.assert_allclose(seen, range(20, 140, 30), atol=3)  # Every third picture, each with its own log entry.
+  assert "4 looks" in bench.summary(results) and "left: 0.0 (the car's own sensor: 0.6)" in bench.summary(results)
 
 
 def test_only_minutes_with_speed_are_picked(tmp_path):
@@ -62,7 +62,7 @@ def test_the_command_runs_with_the_real_settings(tmp_path, monkeypatch, capsys):
   with zipfile.ZipFile(tmp_path / "drive.zip", "w") as archive:
     for name in ("log.json.gz", *(f"{camera}_{side}.mp4" for camera, side in WINDOWS)):
       archive.writestr(f"10/{name}", recorded_log())
-  look = {"look_ms": 40.0, "tracker_ms": 2.0, "warnings": {"left": True, "right": False}, "bsm": {"left": True, "right": False}}
+  look = {"look_ms": 60.0, "parts": {"dsp": 50.0, "tracker": 2.0}, "warnings": {"left": True, "right": False}, "bsm": {"left": True, "right": False}}
   monkeypatch.setattr(bench, "exports_root", lambda: tmp_path)
   monkeypatch.setattr(bench, "TrackerInference", Detector)
   monkeypatch.setattr(bench, "replay", lambda folder, inference: [look] * 10)
@@ -74,4 +74,5 @@ def test_the_command_runs_with_the_real_settings(tmp_path, monkeypatch, capsys):
     bench.main()
   Params().put_bool("IsOffroad", True, block=True)
   bench.main()
-  assert "Busy: 40%" in capsys.readouterr().out and (tmp_path / bench.RESULT).is_file()
+  out = capsys.readouterr().out
+  assert "Busy: 40%" in out and "dsp 50 ms, tracker 2 ms" in out and (tmp_path / bench.RESULT).is_file()

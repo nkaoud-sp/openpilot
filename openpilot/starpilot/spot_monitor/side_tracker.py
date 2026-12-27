@@ -68,11 +68,12 @@ FIRST_SPEED = 12.0  # m/s relative, standard deviation.
 UNLIKELY = 8.0  # A guess this much less likely (log) than the best is dropped.
 SECOND_THOUGHTS = 3.0  # The best reading of another size never gets less likely (log) than this.
 GATE = 16.0  # Largest squared mismatch, per measured value, for a detection to belong to a track.
-CONFIRM_HITS = 4
+CONFIRM_HITS = 3
 BIRTH_SCORE, KEEP_SCORE = 0.4, 0.25
 TRUST_TIME = 0.25  # s over which sightings count towards trusting a track.
 TRUSTED = 0.45  # Average score, counting misses in plain view as 0, needed to call the blind spot occupied.
 DOUBTED = 0.12  # A trusted track stays trusted until its score falls below this, so that alerts don't flicker.
+MISSED_NEW = 0.32  # s without a detection before a track is confirmed: one missed look, at the live tracker's 150 ms.
 MISSED_VISIBLE = 0.5  # s without a detection while the car should be in plain view.
 MISSED_HIDDEN = 6.0
 MAX_POSITION_ERROR = 3.0  # m (standard deviation) after which a hidden car is given up.
@@ -96,87 +97,74 @@ def from_box(box, camera: str, side: str) -> Detection:
   return Detection(bearings[0], bearings[1], max((box[3] - box[1]) * scale / FOCAL, 1e-3), float(box[4]), float(wheels))
 
 
-def _predict(s: float, y: float, view: View, size: tuple[float, float, float]) -> tuple[float, float, float, float]:
-  """Inner bearing, outer bearing, log height and wheels; plain floats, as this runs thousands of times a second."""
-  s *= view.sign
-  length, width, tall = size
+def _predict(s, y, sign: int, size: np.ndarray) -> np.ndarray:
+  """Inner bearing, outer bearing, log height and wheels (last axis) of cars at these positions, all at once."""
+  s = s * sign
+  length, width, tall = size[..., 0], size[..., 1], size[..., 2]
   near, far = s - length / 2, s + length / 2
-  end = max(near, 0.3)
-  angle = math.atan2(y, end)
+  end = np.maximum(near, 0.3)
+  angle = np.arctan2(y, end)
   # A fisheye stretches things upwards away from its axis, by angle / sin(angle).
-  height = tall / math.hypot(end, y) * angle / math.sin(angle)
-  aside = math.hypot(y, CAMERA_HEIGHT)
-  down = math.atan2(aside, end)
-  wheels = math.degrees(down * CAMERA_HEIGHT / aside) + CAMERA_PITCH * math.cos(down * y / aside)
-  return math.degrees(math.atan2(y, far)), math.degrees(math.atan2(y + (width if near > 0 else 0), near)), math.log(height), wheels
+  height = tall / np.hypot(end, y) * angle / np.sin(angle)
+  aside = np.hypot(y, CAMERA_HEIGHT)
+  down = np.arctan2(aside, end)
+  wheels = np.degrees(down * CAMERA_HEIGHT / aside) + CAMERA_PITCH * np.cos(down * y / aside)
+  return np.stack((np.degrees(np.arctan2(y, far)), np.degrees(np.arctan2(y + width * (near > 0), near)), np.log(height), wheels), -1)
 
 
 def expected(state: np.ndarray, view: View, size: tuple[float, float, float] = CAR) -> np.ndarray:
   """Inner bearing, outer bearing and log height of a car in this state, as if nothing blocked the view."""
-  return np.array(_predict(state[0], state[2], view, size)[:3])
+  return _predict(state[0], state[2], view.sign, np.array(size))[:3]
 
 
 def expected_wheels(state: np.ndarray, size: tuple[float, float, float] = CAR) -> float:
   """Degrees below the wide camera's axis of a car's nearest point on the road."""
-  return _predict(state[0], state[2], VIEWS["left"][0], size)[3]
+  return float(_predict(state[0], state[2], 1, np.array(size))[3])
+
+
+def _shown(looks: np.ndarray, view: View) -> np.ndarray:
+  """Degrees of the car this view should show."""
+  return np.minimum(looks[..., 1], view.outer) - np.maximum(looks[..., 0], view.inner)
 
 
 def visible(state: np.ndarray, view: View, size: tuple[float, float, float] = CAR) -> float:
-  """Degrees of the car this view should show."""
-  inner, outer, _, _ = _predict(float(state[0]), float(state[2]), view, size)
-  return min(outer, view.outer) - max(inner, view.inner)
+  return float(_shown(_predict(state[0], state[2], view.sign, np.array(size)), view))
 
 
 def shows_wheels(detection: Detection) -> bool:
   return bool(np.isfinite(detection.wheels) and detection.outer < WHEELS_OUTER)
 
 
-def measure(state: np.ndarray, detection: Detection, view: View, size: tuple[float, float, float] = CAR):
-  """Residual, Jacobian and noise of the edges that are the car's own, not a pillar's."""
-  s, y = float(state[0]), float(state[2])
-  here = _predict(s, y, view, size)
-  guess = list(here)
-  # Against a pillar both the measurement and the guess are cut off: agreement there says nothing about position.
-  clipped = detection.inner <= view.inner + PILLAR_MARGIN, detection.outer >= view.outer - PILLAR_MARGIN
-  rows = []
-  if not (clipped[0] and guess[0] <= view.inner + PILLAR_MARGIN):
-    rows.append(0)
-  if not (clipped[1] and guess[1] >= view.outer - PILLAR_MARGIN):
-    rows.append(1)
-  # A cut-off car may show less than its full height, never more: a taller box than expected still means a nearer car.
-  if not any(clipped) or math.log(detection.height) > guess[2]:
-    rows.append(2)
-  # The lower a car's wheels, the nearer it is, however tall it is.
-  if shows_wheels(detection) and min(detection.wheels, guess[3]) < WHEELS_HIDDEN:
-    rows.append(3)
-    guess[3] = min(guess[3], WHEELS_HIDDEN + 3)
-  moved = _predict(s + 0.05, y, view, size), _predict(s, y + 0.05, view, size)
-  jacobian = np.array([[(moved[0][i] - here[i]) / 0.05, 0.0, (moved[1][i] - here[i]) / 0.05] for i in rows]).reshape(-1, 3)
-  seen = detection.inner, detection.outer, math.log(detection.height), detection.wheels
-  return np.array([seen[i] - guess[i] for i in rows]), jacobian, np.diag(NOISE[rows])
+def _seen(detections: list[Detection]) -> np.ndarray:
+  return np.array([(d.inner, d.outer, math.log(d.height), d.wheels) for d in detections])
+
+
+def _compare(looks: np.ndarray, seen: np.ndarray, view: View) -> tuple[np.ndarray, np.ndarray]:
+  """What was seen minus how each guess looks, and which of the four values are the car's own, not a pillar's."""
+  inner, outer = view.inner + PILLAR_MARGIN, view.outer - PILLAR_MARGIN
+  cut_inner, cut_outer = seen[..., 0] <= inner, seen[..., 1] >= outer
+  used = np.stack(np.broadcast_arrays(
+    # Against a pillar both the measurement and the guess are cut off: agreement there says nothing about position.
+    ~(cut_inner & (looks[..., 0] <= inner)),
+    ~(cut_outer & (looks[..., 1] >= outer)),
+    # A cut-off car may show less than its full height, never more: a taller box than expected still means a nearer car.
+    ~(cut_inner | cut_outer) | (seen[..., 2] > looks[..., 2]),
+    # The lower a car's wheels, the nearer it is, however tall it is.
+    np.isfinite(seen[..., 3]) & (seen[..., 1] < WHEELS_OUTER) & (np.minimum(seen[..., 3], looks[..., 3]) < WHEELS_HIDDEN),
+  ), -1)
+  looks = np.concatenate((looks[..., :3], np.minimum(looks[..., 3:], WHEELS_HIDDEN + 3)), -1)
+  return np.where(used, seen - looks, 0.0), used
 
 
 @lru_cache(maxsize=16)
 def _first_table(view: View, size: tuple[float, float, float]) -> np.ndarray:
   """What each first guess would look like: sideways distance x position x (inner, outer, log height, wheels)."""
-  return np.array([[_predict(view.sign * s, y, view, size) for s in FIRST_POSITIONS] for y in FIRST_GUESSES])
+  return _predict(view.sign * FIRST_POSITIONS, np.array(FIRST_GUESSES)[:, None], view.sign, np.array(size))
 
 
 def first_costs(detection: Detection, view: View, size: tuple[float, float, float]) -> np.ndarray:
-  """The mismatch of `measure` for every first guess at once."""
-  guess = _first_table(view, size)
-  seen = np.array([detection.inner, detection.outer, math.log(detection.height), detection.wheels])
-  clipped = detection.inner <= view.inner + PILLAR_MARGIN, detection.outer >= view.outer - PILLAR_MARGIN
-  used = np.ones(guess.shape, bool)
-  if clipped[0]:
-    used[..., 0] = guess[..., 0] > view.inner + PILLAR_MARGIN
-  if clipped[1]:
-    used[..., 1] = guess[..., 1] < view.outer - PILLAR_MARGIN
-  if any(clipped):
-    used[..., 2] = seen[2] > guess[..., 2]
-  used[..., 3] = shows_wheels(detection) & (np.minimum(detection.wheels, guess[..., 3]) < WHEELS_HIDDEN)
-  residual = seen - guess
-  residual[..., 3] = seen[3] - np.minimum(guess[..., 3], WHEELS_HIDDEN + 3)
+  """The mismatch of every first guess, before its position is adjusted to the detection."""
+  residual, used = _compare(_first_table(view, size), _seen([detection])[0], view)
   return np.where(used, residual ** 2 / NOISE, 1.0).sum(-1)  # An edge that cannot be compared costs as much as a typical one.
 
 
@@ -188,35 +176,67 @@ class Guess:
   weight: float  # Log likelihood so far.
   size: tuple[float, float, float] = CAR
 
-  def predict(self, dt: float) -> None:
+
+class Batch:
+  """Many guesses at once: one numpy call for all of them costs about as much as one call for each."""
+
+  def __init__(self, guesses: list[Guess]):
+    self.guesses = guesses
+    self.states = np.array([guess.state for guess in guesses]).reshape(-1, 3)
+    self.covariances = np.array([guess.covariance for guess in guesses]).reshape(-1, 3, 3)
+    self.sizes = np.array([guess.size for guess in guesses]).reshape(-1, 3)
+
+  def _store(self) -> None:
+    for guess, state, covariance in zip(self.guesses, self.states, self.covariances, strict=True):
+      guess.state, guess.covariance = state, covariance
+
+  def predict(self, dt: float, speed_change: float) -> None:
     f = np.array([[1, dt, 0], [0, 1, 0], [0, 0, 1]])
     q, a = np.zeros((3, 3)), ACCELERATION ** 2
     q[:2, :2] = np.array([[dt ** 3 / 3, dt ** 2 / 2], [dt ** 2 / 2, dt]]) * a
     q[2, 2] = LATERAL_DRIFT ** 2 * dt
-    self.state = f @ self.state
-    self.covariance = f @ self.covariance @ f.T + q
+    self.states = self.states @ f.T
+    self.states[:, 1] -= speed_change  # Our own braking is not the other car's.
+    self.covariances = f @ self.covariances @ f.T + q
+    self._store()
 
-  def mismatch(self, detection: Detection, view: View) -> float:
-    if visible(self.state, view, self.size) < -6:
-      return np.inf
-    residual, jacobian, noise = measure(self.state, detection, view, self.size)
-    if not len(residual):
-      return 1.0
-    return float(residual @ np.linalg.solve(jacobian @ self.covariance @ jacobian.T + noise, residual)) / len(residual)
+  def shown(self, view: View) -> np.ndarray:
+    return _shown(_predict(self.states[:, 0], self.states[:, 2], view.sign, self.sizes), view)
 
-  def update(self, detection: Detection, view: View) -> None:
-    residual, jacobian, noise = measure(self.state, detection, view, self.size)
-    if not len(residual):
-      return
-    spread = jacobian @ self.covariance @ jacobian.T + noise
-    distance = float(residual @ np.linalg.solve(spread, residual))
-    self.weight -= 0.5 * min(distance, 25.0 * len(residual)) + 0.5 * np.log(np.linalg.det(spread))
-    self.weight += 0.5 * np.log(np.linalg.det(noise))  # So measuring fewer edges is neither a reward nor a penalty.
-    gain = np.linalg.solve(spread, jacobian @ self.covariance).T
-    self.state = self.state + gain @ residual
-    self.state[2] = np.clip(self.state[2], 0.8, 30.0)
+  def _measure(self, view: View, seen: np.ndarray):
+    """For `seen` of shape (guesses or 1, detections, 4): looks, residual, used, Jacobian and noise of the residual."""
+    step = np.array([[0.0, 0.0], [0.05, 0.0], [0.0, 0.05]])[..., None]
+    here, moved_s, moved_y = _predict(self.states[:, 0] + step[:, 0], self.states[:, 2] + step[:, 1], view.sign, self.sizes)
+    residual, used = _compare(here[:, None], seen, view)
+    slopes = np.stack(((moved_s - here) / 0.05, np.zeros_like(here), (moved_y - here) / 0.05), -1)[:, None]
+    jacobian = np.where(used[..., None], slopes, 0.0)
+    noise = np.where(used, NOISE, 1.0)  # An unused value has no residual, no slope and noise 1: it changes nothing.
+    return here, residual, used.sum(-1), jacobian, noise[..., None] * np.eye(4)
+
+  def mismatches(self, view: View, detections: list[Detection]) -> np.ndarray:
+    """Guesses x detections: squared mismatch per measured value."""
+    here, residual, count, jacobian, noise = self._measure(view, _seen(detections)[None])
+    spread = jacobian @ self.covariances[:, None] @ np.swapaxes(jacobian, -1, -2) + noise
+    distance = (residual * np.linalg.solve(spread, residual[..., None])[..., 0]).sum(-1)
+    result = np.where(count > 0, distance / np.maximum(count, 1), 1.0)
+    return np.where(_shown(here, view)[:, None] < -6, np.inf, result)
+
+  def update(self, view: View, detections: list[Detection]) -> None:
+    """One detection for each guess."""
+    residual, count, jacobian, noise = (part[:, 0] for part in self._measure(view, _seen(detections)[:, None])[1:])
+    turned = np.swapaxes(jacobian, -1, -2)
+    spread = jacobian @ self.covariances @ turned + noise
+    distance = (residual * np.linalg.solve(spread, residual[..., None])[..., 0]).sum(-1)
+    # Relative to the noise, so that measuring fewer edges is neither a reward nor a penalty.
+    surprise = np.log(np.linalg.det(spread) / np.linalg.det(noise))
+    gain = np.swapaxes(np.linalg.solve(spread, jacobian @ self.covariances), -1, -2)
+    self.states = self.states + (gain @ residual[..., None])[..., 0]
+    self.states[:, 2] = np.clip(self.states[:, 2], 0.8, 30.0)
     left = np.eye(3) - gain @ jacobian
-    self.covariance = left @ self.covariance @ left.T + gain @ noise @ gain.T
+    self.covariances = left @ self.covariances @ np.swapaxes(left, -1, -2) + gain @ noise @ np.swapaxes(gain, -1, -2)
+    for guess, change in zip(self.guesses, 0.5 * np.minimum(distance, 25.0 * count) + 0.5 * surprise, strict=True):
+      guess.weight -= float(change)
+    self._store()
 
 
 @dataclass
@@ -242,12 +262,8 @@ class Track:
   def covariance(self) -> np.ndarray:
     return self.guesses[0].covariance
 
-  def mismatch(self, detection: Detection, view: View) -> float:
-    return min(guess.mismatch(detection, view) + max(self.guesses[0].weight - guess.weight, 0.0) for guess in self.guesses)
-
   def update(self, detection: Detection, view: View, now: float) -> None:
-    for guess in self.guesses:
-      guess.update(detection, view)
+    """After Batch.update adjusted the guesses to this detection."""
     self.wheels_seen += shows_wheels(detection)
     # Without wheels a truck looks just like a car at half the distance: keep both, and take it for the nearer car.
     told_apart = self.wheels_seen >= WHEELS_NEEDED
@@ -323,42 +339,60 @@ class SideTracker:
     """Return the cars being followed. One with `last_seen` before `now` is a prediction."""
     dt, change = (0.0, 0.0) if self.now is None else (now - self.now, ego_speed - self.ego_speed)
     self.now, self.ego_speed = now, ego_speed
-    for track in self.tracks:
-      for guess in track.guesses:
-        guess.predict(dt)
-        guess.state[1] -= change  # Our own braking is not the other car's.
+    Batch([guess for track in self.tracks for guess in track.guesses]).predict(dt, change)
     for view in self.views:
       found = [d for d in detections.get(view.camera, []) if d.score >= KEEP_SCORE and d.outer > view.inner and d.inner < view.outer]
-      pairs = sorted((track.mismatch(d, view) - track.confirmed, i, j) for i, track in enumerate(self.tracks) for j, d in enumerate(found))
-      used_tracks, used = set(), set()
+      if not found:
+        continue
+      pairs = self._pairs(view, found)
+      used_tracks, used = {}, set()
       for cost, i, j in pairs:
         if cost < GATE and i not in used_tracks and j not in used:
-          self.tracks[i].update(found[j], view, now)
-          used_tracks.add(i)
+          used_tracks[i] = found[j]
           used.add(j)
+      if used_tracks:
+        matched = [(guess, d) for i, d in used_tracks.items() for guess in self.tracks[i].guesses]
+        Batch([guess for guess, _ in matched]).update(view, [d for _, d in matched])
+        for i, d in used_tracks.items():
+          self.tracks[i].update(d, view, now)
       for j, detection in enumerate(found):
         # A second box on a car that is already followed is not another car.
         if j in used or detection.score < BIRTH_SCORE or any(cost < GATE for cost, _, k in pairs if k == j):
           continue
         self.tracks.append(self._start(detection, view, now))
+    in_view = self._in_view()
     for track in self.tracks:
       track.road = road
-      if track.last_seen == now or self._in_view(track):
+      if track.last_seen == now or in_view[track.id]:
         track.trust += (track.best_score - track.trust) * (1 - np.exp(-(dt or 0.05) / TRUST_TIME))
       track.trusted = track.trust > (DOUBTED if track.trusted else TRUSTED)
       track.best_score = 0.0
       track.confirmed |= track.hits >= CONFIRM_HITS
-    self.tracks = [t for t in self.tracks if self._alive(t, now)]
+    self.tracks = [t for t in self.tracks if self._alive(t, now, in_view[t.id])]
     return [t for t in self.tracks if t.confirmed]
 
-  def _in_view(self, track: Track) -> bool:
-    return max(visible(track.state, view, track.guesses[0].size) for view in self.views) > 10
+  def _pairs(self, view: View, found: list[Detection]) -> list[tuple[float, int, int]]:
+    """(cost, track, detection), cheapest first."""
+    if not self.tracks:
+      return []
+    guesses = [guess for track in self.tracks for guess in track.guesses]
+    worse = np.array([max(track.guesses[0].weight - guess.weight, 0.0) for track in self.tracks for guess in track.guesses])
+    costs = Batch(guesses).mismatches(view, found) + worse[:, None]
+    starts = np.cumsum([0, *(len(track.guesses) for track in self.tracks[:-1])])
+    best = np.minimum.reduceat(costs, starts, axis=0) - np.array([track.confirmed for track in self.tracks])[:, None]
+    return sorted((cost, i, j) for i, row in enumerate(best.tolist()) for j, cost in enumerate(row))
 
-  def _alive(self, track: Track, now: float) -> bool:
+  def _in_view(self) -> dict[int, bool]:
+    """By track: whether some camera should plainly see it."""
+    batch = Batch([track.guesses[0] for track in self.tracks])
+    shown = np.max([batch.shown(view) for view in self.views], axis=0)
+    return dict(zip([track.id for track in self.tracks], (shown > 10).tolist(), strict=True))
+
+  def _alive(self, track: Track, now: float, in_view: bool) -> bool:
     missed = now - track.last_seen
     if not track.confirmed:
-      return missed < 0.15
+      return missed < MISSED_NEW
     if missed < MISSED_VISIBLE:
       return True
     between = abs(track.state[0]) < 6
-    return not self._in_view(track) and between and missed < MISSED_HIDDEN and track.covariance[0, 0] < MAX_POSITION_ERROR ** 2
+    return not in_view and between and missed < MISSED_HIDDEN and track.covariance[0, 0] < MAX_POSITION_ERROR ** 2

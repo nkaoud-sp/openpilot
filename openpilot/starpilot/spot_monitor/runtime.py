@@ -40,9 +40,9 @@ HEALTH_INTERVAL_NS = 60_000_000_000
 MAX_BUFFER_BYTES = 32 * 1024 * 1024
 
 
-def busy_percent(inference_duration_ns: int) -> int:
-  """One lane's inference as a share of its 10 Hz frame budget: under 100 keeps up; over 100 falls behind."""
-  return round(100 * max(0, inference_duration_ns) / BASE_INTERVAL_NS)
+def busy_percent(inference_duration_ns: int, interval_ns: int = BASE_INTERVAL_NS) -> int:
+  """One lane's inference as a share of its frame budget: under 100 keeps up; over 100 falls behind."""
+  return round(100 * max(0, inference_duration_ns) / interval_ns)
 
 
 def _post_completion_interval_ns(base_interval_ns: int, inference_duration_ns: int) -> int:

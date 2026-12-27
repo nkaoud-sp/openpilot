@@ -18,7 +18,7 @@ from openpilot.starpilot.spot_monitor.tests.test_runtime import Messages
 from openpilot.starpilot.spot_monitor.tracker_runtime import TrackerRuntime
 
 BOOT_OFFSET_NS = 5_000_000_000
-STEP_NS = 100_000_000
+STEP_NS = 150_000_000
 
 
 def empty_outputs():

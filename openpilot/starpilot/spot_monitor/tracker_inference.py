@@ -3,6 +3,7 @@
 The network and its preparation come from openpilot/tools/vasm_detector (export_dsp.py says what was changed for SNPE).
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 from openpilot.starpilot.spot_monitor.dsp import ASSETS, DSPWorker, verify_runtime
 from openpilot.starpilot.spot_monitor.inference import _area_table, _native_prepare
 from openpilot.starpilot.spot_monitor.side_windows import INPUT_SIZE, WINDOWS, windows_for
+from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
 WINDOW_ORDER = tuple(WINDOWS)  # The batch: (camera, camera side) in this order.
 STRIDES = (8, 16, 32, 64)
@@ -120,12 +122,22 @@ class TrackerInference:
     raw = model_path.read_bytes()  # The worker checks the file against the manifest.
     self.worker = worker_factory(raw)
     self.batch = np.empty(BATCH_SHAPE, np.uint8)
+    self.threads = ThreadPoolExecutor(len(LITTLE_CORES))  # The preparation runs outside Python's lock. Threads keep our cores and niceness.
+    self.milliseconds: dict[str, float] = {}  # Of the last call, by part.
 
   def __call__(self, crops: dict[tuple[str, str], np.ndarray]) -> dict[tuple[str, str], np.ndarray]:
-    for i, key in enumerate(WINDOW_ORDER):
-      prepare_window(crops[key], self.batch[i])
+    times = [time.monotonic()]
+    # The larger pictures first, so that the cores finish at about the same time.
+    order = sorted(range(len(WINDOW_ORDER)), key=lambda i: -crops[WINDOW_ORDER[i]].size)
+    list(self.threads.map(lambda i: prepare_window(crops[WINDOW_ORDER[i]], self.batch[i]), order))
+    times.append(time.monotonic())
     outputs = self.worker.infer(self.batch)
-    return {key: decode(outputs, i) for i, key in enumerate(WINDOW_ORDER)}
+    times.append(time.monotonic())
+    boxes = {key: decode(outputs, i) for i, key in enumerate(WINDOW_ORDER)}
+    times.append(time.monotonic())
+    self.milliseconds = {part: 1000 * (b - a) for part, a, b in zip(("pictures", "dsp", "boxes"), times, times[1:], strict=False)}
+    return boxes
 
   def close(self) -> None:
+    self.threads.shutdown()
     self.worker.close()

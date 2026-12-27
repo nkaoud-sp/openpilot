@@ -1,6 +1,6 @@
 """The car tracker, live: an optional mode of the V-ASM process that replaces its per-window models on the DSP.
 
-Ten times a second it looks at the four side windows of the cabin and wide road cameras, follows cars from one camera to
+Every 150 ms it looks at the four side windows of the cabin and wide road cameras, follows cars from one camera to
 the other (side_tracker.py), and publishes a warning while one of them is in a blind spot. It uses the cameras, our own
 speed and the driving model's lane lines (from the cameras too), never the car's blind-spot sensors. Display only, through V-ASM's message and warnings.
 """
@@ -19,7 +19,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.drive_state.forward import vision_drive_ready
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
 from openpilot.starpilot.spot_monitor.preferences import SavedPreferences, read_preferences
-from openpilot.starpilot.spot_monitor.runtime import (BASE_INTERVAL_NS, FRAME_RETRY_SECONDS, HEALTH_INTERVAL_NS, HEARTBEAT_NS,
+from openpilot.starpilot.spot_monitor.runtime import (FRAME_RETRY_SECONDS, HEALTH_INTERVAL_NS, HEARTBEAT_NS,
                                                       MODEL_RETRY_NS, RESUME_SKEW_NS, SETTINGS_REFRESH_NS, SOURCE_TTL_NS,
                                                       START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation, TrackedCar,
                                                       SpotMonitorPublisher, busy_percent, cabin_client_factory,
@@ -30,6 +30,7 @@ from openpilot.starpilot.spot_monitor.tracker_inference import MODEL_SHA256, Tra
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
 CAMERAS = ("cabin", "wide")
+INTERVAL_NS = 150_000_000  # Every third frame. A look took 138 ms or more at 100 ms, and on recorded drives nothing was lost.
 MAX_CAMERA_SKEW_NS = 30_000_000  # Both pictures of one look; the cameras run in step at 20 Hz.
 
 LANES_TTL_NS = 500_000_000  # Older lane lines are not used.
@@ -154,7 +155,7 @@ class TrackerRuntime:
     self.messages.update(0)
     now_ns = self.mono_clock()
     try:
-      if not self._ready(now_ns) or (self.last_started_ns and now_ns - self.last_started_ns < BASE_INTERVAL_NS - START_SLACK_NS):
+      if not self._ready(now_ns) or (self.last_started_ns and now_ns - self.last_started_ns < INTERVAL_NS - START_SLACK_NS):
         return
       if not self._look():
         self.waiting_for_frame = True
@@ -204,7 +205,7 @@ class TrackerRuntime:
         return
       self.status = "valid"
       self.sequence += 1
-      self.runtime_state = f"tracker valid, {duration_ns / 1e6:.0f} ms a look, busy {busy_percent(duration_ns)}% | {' | '.join(lanes)}"
+      self.runtime_state = f"tracker valid, {duration_ns / 1e6:.0f} ms a look, busy {busy_percent(duration_ns, INTERVAL_NS)}% | {' | '.join(lanes)}"
       self._send(after[0], after[1], eof_ns, frame_id, warnings, confidence, cars)
       if now_ns - self.last_log_ns >= HEALTH_INTERVAL_NS:
         self.last_log_ns = now_ns

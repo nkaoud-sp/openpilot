@@ -132,9 +132,18 @@ next drive. It never controls the car. Each car in the next lane has a bar at th
 ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
 
-**Not yet run on a comma.** The first status line on the driving screen shows what is unknown: `tracker valid, N ms a look, busy N%`.
-Busy must stay under 100 for the 10 looks a second the tracker needs (at 5 it missed more BSM warnings). The four windows
-are 6.7 times V-ASM's pixels.
+First run on a comma 3X, on a desk (one recorded minute, 600 looks): it loads in 0.7 s and finds 1198 of the 1201 boxes the original
+network finds at a score over 0.3, with one extra. A look took 175 ms, 60 of them the tracker, too long for the 10 looks a second
+it then made. Since then:
+
+- The tracker compares all cars with all boxes at once, with the same results in 40% of the time (on a PC).
+- The four pictures are prepared on three cores at once.
+- It looks every 150 ms and follows a car from its third sighting, not its fourth. On the 31 minutes above that still misses none of
+  the 44 BSM warnings, with 12 known false alerts instead of 14. At 200 ms it missed two. Looking through the two cameras in turns
+  missed one.
+
+How long a look takes now is not yet measured on the device. The status line on the driving screen shows it:
+`tracker valid, N ms a look, busy N%`. Busy must stay under 100.
 
 Making `starpilot/assets/vision_models/vasm/tracker.dlc`, with the tools of the SNPE 1.59.0.3230 SDK, which also made `vasm.dlc`:
 
@@ -148,7 +157,7 @@ CXX=aarch64-linux-gnu-g++ python -m openpilot.starpilot.spot_monitor.build_dsp_r
 `export_dsp` fixes the batch to the four windows, ends the network at its last convolutions, and rewrites the layers SNPE would
 compute differently. The calibration list was 60 batches of four windows, normalized float32 in NHWC order.
 
-Checked so far, none of it on a DSP:
+Checked before that, off the DSP:
 
 - SNPE 1.59 on a PC, 8-bit weights but float activations: scores move by 0.015 on average, 0.065 at worst. At a score of 0.4,
   trucks 31/32, cars 65/66, close vehicles from the wide camera 38/41. SNPE lists every layer as supported by the DSP.

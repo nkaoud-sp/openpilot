@@ -23,14 +23,15 @@ import numpy as np
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.starpilot.spot_monitor.recording import exports_root
-from openpilot.starpilot.spot_monitor.runtime import BASE_INTERVAL_NS, busy_percent
+from openpilot.starpilot.spot_monitor.runtime import busy_percent
 from openpilot.starpilot.spot_monitor.side_lanes import UNKNOWN, RoadReader
 from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, VIEWS, SideTracker, from_box
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS
 from openpilot.starpilot.spot_monitor.tracker_inference import MODEL_SHA256, TrackerInference
+from openpilot.starpilot.spot_monitor.tracker_runtime import INTERVAL_NS
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
-EVERY = 2  # The cameras' 20 Hz to the tracker's 10 Hz.
+EVERY = INTERVAL_NS // 50_000_000  # Of the cameras' 20 Hz.
 LANES_TTL_NS = 500_000_000
 RESULT = "tracker_bench.json.gz"
 
@@ -84,12 +85,13 @@ def replay(folder: Path, inference, *, pace: bool = True, looks: int | None = No
         break
       if pace:
         time.sleep(max(0.0, due - time.monotonic()))
-        due = max(due, time.monotonic() - 0.05) + BASE_INTERVAL_NS / 1e9
+        due = max(due, time.monotonic() - 0.05) + INTERVAL_NS / 1e9
       eof = frame["eof"]
       car = log["car"][max(bisect.bisect_right(car_times, eof) - 1, 0)]
       start = time.monotonic_ns()
       boxes = inference(crops)
       detected = time.monotonic_ns()
+      parts = dict(getattr(inference, "milliseconds", {}))
       lane = bisect.bisect_right(lane_times, eof) - 1
       if lane < 0 or eof - lane_times[lane] > LANES_TTL_NS:
         roads = dict.fromkeys(VIEWS, UNKNOWN)
@@ -104,7 +106,7 @@ def replay(folder: Path, inference, *, pace: bool = True, looks: int | None = No
         tracks = trackers[side].step(eof / 1e9, seen, car["v"], roads[side])
         warnings[side] = any(track.blind_spot and track.heading(car["v"]) == "along" for track in tracks)
       end = time.monotonic_ns()
-      results.append({"video": frame["video"], "look_ms": (end - start) / 1e6, "tracker_ms": (end - detected) / 1e6, "warnings": warnings,
+      results.append({"video": frame["video"], "look_ms": (end - start) / 1e6, "parts": {**parts, "tracker": (end - detected) / 1e6}, "warnings": warnings,
                       "bsm": {"left": car["bsm_l"], "right": car["bsm_r"]},
                       "boxes": {f"{c}_{s}": np.round(boxes[c, s], 3).tolist() for c, s in WINDOWS}})
   finally:
@@ -118,12 +120,12 @@ def replay(folder: Path, inference, *, pace: bool = True, looks: int | None = No
 def summary(results: list[dict]) -> str:
   times = np.array([r["look_ms"] for r in results])
   half, late, worst = (float(np.percentile(times, q)) for q in (50, 95, 100))
-  busy = busy_percent(int(late * 1e6))
+  busy = busy_percent(int(late * 1e6), INTERVAL_NS)
   lines = [f"{len(results)} looks. A look takes {half:.0f} ms usually, {late:.0f} ms at the slow end (95%), {worst:.0f} ms at worst.",
-           f"Busy: {busy_percent(int(half * 1e6))}% usually, {busy}% at the slow end. It has to stay under 100%.",
-           f"Of that the tracker itself: {np.median([r['tracker_ms'] for r in results]):.1f} ms."]
+           f"Busy: {busy_percent(int(half * 1e6), INTERVAL_NS)}% usually, {busy}% at the slow end. It has to stay under 100%.",
+           "Of that: " + ", ".join(f"{part} {np.median([r['parts'][part] for r in results]):.0f} ms" for part in results[0]["parts"]) + "."]
   for side in VIEWS:
-    warned, sensed = (sum(r[kind][side] for r in results) / 10 for kind in ("warnings", "bsm"))
+    warned, sensed = (sum(r[kind][side] for r in results) * INTERVAL_NS / 1e9 for kind in ("warnings", "bsm"))
     lines.append(f"Seconds of warning, {side}: {warned:.1f} (the car's own sensor: {sensed:.1f})")
   return "\n".join(lines)
 
