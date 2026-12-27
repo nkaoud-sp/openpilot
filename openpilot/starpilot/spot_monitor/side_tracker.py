@@ -253,6 +253,13 @@ class Track:
   trusted: bool = False
   best_score: float = 0.0  # Of this moment, over the cameras.
   road: Road = UNKNOWN
+  sizes: dict[tuple[float, float, float], float] = field(default_factory=dict)  # Best weight of each size, below the best of all.
+
+  def _best_of_sizes(self) -> dict[tuple[float, float, float], float]:
+    best: dict[tuple[float, float, float], float] = {}
+    for guess in self.guesses:
+      best[guess.size] = max(guess.weight, best.get(guess.size, -np.inf))
+    return best
 
   @property
   def state(self) -> np.ndarray:
@@ -264,6 +271,10 @@ class Track:
 
   def update(self, detection: Detection, view: View, now: float) -> None:
     """After Batch.update adjusted the guesses to this detection."""
+    if not shows_wheels(detection):  # Then no size fits really better: small misfits must not add up to one.
+      best = self._best_of_sizes()
+      for guess in self.guesses:
+        guess.weight += self.sizes.get(guess.size, 0.0) - best[guess.size]
     self.wheels_seen += shows_wheels(detection)
     # Without wheels a truck looks just like a car at half the distance: keep both, and take it for the nearer car.
     told_apart = self.wheels_seen >= WHEELS_NEEDED
@@ -278,11 +289,16 @@ class Track:
         continue
       guesses.append(guess)
     self.guesses = guesses
+    self.remember_sizes()
     if self.last_seen != now:
       self.hits += 1
     self.last_seen = now
     self.cameras[view.camera] = now
     self.best_score = max(self.best_score, detection.score)
+
+  def remember_sizes(self) -> None:
+    best = self._best_of_sizes()
+    self.sizes = {size: weight - max(best.values()) for size, weight in best.items()}
 
   def _likely(self) -> list[Guess]:
     return [guess for guess in self.guesses if guess.weight > self.guesses[0].weight - UNSURE_WEIGHT and
@@ -331,6 +347,7 @@ class SideTracker:
         guesses.append(Guess(np.array([view.sign * s, 0.0, y]), np.diag([4.0, FIRST_SPEED ** 2, (0.2 * y) ** 2]), -0.5 * row.min() - penalty, size))
     guesses.sort(key=lambda guess: (guess.size != CAR, -guess.weight))
     track = Track(self.next_id, guesses, now, now, cameras={view.camera: now}, best_score=detection.score)
+    track.remember_sizes()
     self.next_id += 1
     return track
 

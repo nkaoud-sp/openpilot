@@ -149,3 +149,22 @@ def test_any_vehicle_in_the_next_lane_warns(size, seed):
 def test_vehicle_two_lanes_over_is_further_away(size, seed):
   tracks = [track for s, found in approach(size, 7.5, seed) if -4 < s < 0 for track in found]
   assert tracks and np.mean([track.blind_spot for track in tracks]) < 0.1 and np.mean([track.lane == "further" for track in tracks]) > 0.9
+
+
+def test_side_views_without_wheels_do_not_turn_a_car_into_a_far_truck():
+  """A car passed long ago proved its size with its wheels; boxes that show none must not slowly change that."""
+  tracker = SideTracker(LEFT)
+  for i in range(150):
+    s = max(20 - 0.5 * i, -1.0)
+    # Once beside us, the boxes fit a truck two lanes over slightly better than a car next to us.
+    size, y = (CAR, 3.8) if s > -1.0 else (TRUCK, 8.2)
+    seen = {}
+    for view in LEFT:
+      state = np.array([s, 0.0, y])
+      inner, outer, height = expected(state, view, size)
+      inner, outer = max(inner, view.inner), min(outer, view.outer)
+      if outer - inner > 6:
+        wheels = min(expected_wheels(state, size), 21.0) if s > -1.0 and view.camera == "wide" else np.nan
+        seen[view.camera] = [Detection(inner, outer, np.exp(height), 0.9, wheels)]
+    tracks = tracker.step(i / 10, seen, 20.0)
+  assert [track.lane for track in tracks] == ["next"] and tracks[0].blind_spot
