@@ -3,12 +3,14 @@ import gzip
 import json
 import os
 import subprocess
+import sys
 import zipfile
 
 import ffmpeg
 import numpy as np
 import pytest
 
+from openpilot.common.params import Params
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS
 from openpilot.tools.vasm_detector import bench
 
@@ -50,3 +52,26 @@ def test_only_minutes_with_speed_are_picked(tmp_path):
   assert bench.pick(tmp_path, "drive.zip", "10")[1] == "10"
   with pytest.raises(SystemExit):
     bench.pick(tmp_path, "drive.zip", "3")
+
+
+def test_the_command_runs_with_the_real_settings(tmp_path, monkeypatch, capsys):
+  class Detector:
+    def close(self):
+      pass
+
+  with zipfile.ZipFile(tmp_path / "drive.zip", "w") as archive:
+    for name in ("log.json.gz", *(f"{camera}_{side}.mp4" for camera, side in WINDOWS)):
+      archive.writestr(f"10/{name}", recorded_log())
+  look = {"look_ms": 40.0, "tracker_ms": 2.0, "warnings": {"left": True, "right": False}, "bsm": {"left": True, "right": False}}
+  monkeypatch.setattr(bench, "exports_root", lambda: tmp_path)
+  monkeypatch.setattr(bench, "TrackerInference", Detector)
+  monkeypatch.setattr(bench, "replay", lambda folder, inference: [look] * 10)
+  monkeypatch.setattr(bench, "set_core_affinity", lambda cores: None)
+  monkeypatch.setattr(os, "nice", lambda by: 0)
+  monkeypatch.setattr(sys, "argv", ["bench"])
+  Params().put_bool("IsOffroad", False, block=True)
+  with pytest.raises(SystemExit):
+    bench.main()
+  Params().put_bool("IsOffroad", True, block=True)
+  bench.main()
+  assert "Busy: 40%" in capsys.readouterr().out and (tmp_path / bench.RESULT).is_file()

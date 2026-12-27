@@ -133,8 +133,8 @@ def main() -> None:
   parser.add_argument("recording", nargs="?")
   parser.add_argument("minute", nargs="?")
   args = parser.parse_args()
-  if Params().get_bool("IsOnroad"):
-    raise SystemExit("Not while driving")
+  if not Params().get_bool("IsOffroad"):
+    raise SystemExit("Only while parked, with openpilot started and showing its home screen")
   path, minute = pick(exports_root(), args.recording, args.minute)
   print(f"{path.name}, minute {minute}. Loading the detector on the DSP...", flush=True)
   os.nice(max(0, 10 - os.getpriority(os.PRIO_PROCESS, 0)))  # As the live tracker runs.
