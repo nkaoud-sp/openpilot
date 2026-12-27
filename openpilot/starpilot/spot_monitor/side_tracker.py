@@ -177,6 +177,7 @@ class Guess:
   covariance: np.ndarray
   weight: float  # Log likelihood so far.
   size: tuple[float, float, float] = CAR
+  newcomer: bool = False  # Another car than the one followed so far: what is known about that one's size does not apply.
 
 
 class Batch:
@@ -260,6 +261,8 @@ class Track:
   def _best_of_sizes(self) -> dict[tuple[float, float, float], float]:
     best: dict[tuple[float, float, float], float] = {}
     for guess in self.guesses:
+      if guess.newcomer:
+        continue
       best[guess.size] = max(guess.weight, best.get(guess.size, -np.inf))
     return best
 
@@ -276,15 +279,25 @@ class Track:
     if not shows_wheels(detection):  # Then no size fits really better: small misfits must not add up to one.
       best = self._best_of_sizes()
       for guess in self.guesses:
-        guess.weight += self.sizes.get(guess.size, 0.0) - best[guess.size]
+        if not guess.newcomer:
+          guess.weight += self.sizes.get(guess.size, 0.0) + max(best.values()) - best[guess.size]
     self.wheels_seen += shows_wheels(detection)
     # Without wheels a truck looks just like a car at half the distance: keep both, and take it for the nearer car.
     told_apart = self.wheels_seen >= WHEELS_NEEDED
     self.guesses.sort(key=lambda guess: (not told_apart and guess.size != CAR, -guess.weight))
     kept: dict[tuple[float, float, float], float] = {}
     guesses = []
+    if self.guesses[0].newcomer:  # Another car took over: start learning its size.
+      self.guesses = [guess for guess in self.guesses if guess.newcomer or guess.size != CAR]
+      for guess in self.guesses:
+        guess.newcomer = False
+      self.wheels_seen = int(shows_wheels(detection))
+      told_apart = False
     for guess in self.guesses:
-      if guess.size not in kept:  # The best of its size always stays: far away a car can pass for a truck for a while.
+      if guess.newcomer:
+        if guess.weight <= self.guesses[0].weight - UNLIKELY:
+          continue
+      elif guess.size not in kept:  # The best of its size always stays: far away a car can pass for a truck for a while.
         guess.weight = max(guess.weight, self.guesses[0].weight - SECOND_THOUGHTS) if told_apart else guess.weight
         kept[guess.size] = max(guess.weight, self.guesses[0].weight) if told_apart else guess.weight
       elif guess.weight <= kept[guess.size] - UNLIKELY:
@@ -347,7 +360,7 @@ class SideTracker:
     for y, row in zip(FIRST_GUESSES, first_costs(detection, view, CAR), strict=True):
       if y < track.state[2] - 1:
         state = np.array([view.sign * FIRST_POSITIONS[np.argmin(row)], track.state[1], y])
-        guesses.append(Guess(state, np.diag([4.0, FIRST_SPEED ** 2, (0.2 * y) ** 2]), best - 0.5 * float(row.min()) - NEWCOMER_PENALTY))
+        guesses.append(Guess(state, np.diag([4.0, FIRST_SPEED ** 2, (0.2 * y) ** 2]), best - 0.5 * float(row.min()) - NEWCOMER_PENALTY, newcomer=True))
     return guesses
 
   def _start(self, detection: Detection, view: View, now: float) -> Track:
@@ -378,7 +391,7 @@ class SideTracker:
       for cost, i, j in pairs:
         if cost < GATE and i not in used_tracks and j not in used:
           used_tracks[i] = found[j]
-          if cost + self.tracks[i].confirmed > SURPRISE:
+          if cost + self.tracks[i].confirmed > SURPRISE and not any(guess.newcomer for guess in self.tracks[i].guesses):
             newcomers[i] = self._newcomer(self.tracks[i], found[j], view)
           used.add(j)
       if used_tracks:

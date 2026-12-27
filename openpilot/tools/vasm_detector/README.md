@@ -122,7 +122,7 @@ judged on that half. At a look every 150 ms, starting on each of the three possi
 | | `v2` | trial `v3` |
 |---|---|---|
 | BSM warnings with no alert (44) | 0, 0, 0 | 0, 0, 0 |
-| Known false alerts | 13, 14, 16 (21 to 30 s) | 8, 10, 8 (10 to 12 s) |
+| Known false alerts | 13, 14, 16 (21 to 30 s) | 9, 10, 8 (10 to 12 s) |
 | Trucks / cars in the right cabin window, at 0.4 | 32/32, 65/66 | 30/32, 66/66 |
 | Close vehicles, wide camera, right, at 0.4 | 38/41 | 37/41 |
 | Empty moments flagged, cabin / wide, at 0.4 | 9/581, 17/295 | 3/581, 7/295 |
@@ -134,7 +134,7 @@ Two weak spots of the tracker showed up on the way, and are fixed with a test ea
 
 - Without wheels in view a car can slowly pass for a truck two lanes over. Size is now judged only while wheels are seen.
 - A track of something far off could take over a car coming out from behind the pillar and keep it far away. A box that fits its track badly
-  is now also read as a nearer car. Alerts start about 0.3 s earlier; they last 35 to 55 s longer in all over the drive.
+  is now also read as a nearer car, whose size is learned anew. Alerts start about 0.3 s earlier; they last 35 to 55 s longer in all over the drive.
 
 YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
 
@@ -168,6 +168,7 @@ it then made. Since then:
 
 Second run, same minute: 106 ms a look, 115 at the slow end (pictures 26, DSP 57, boxes 6, tracker 17), so 71% busy. Nothing else runs on
 a desk; on a drive the status line on the screen shows it: `tracker valid, N ms a look, busy N%`. Busy must stay under 100.
+With `v3` it is 72% busy (108 ms, 119 at the slow end), and the DSP finds 1320 of the 1322 boxes the original network finds, with none extra.
 
 Making `starpilot/assets/vision_models/vasm/tracker.dlc`, with the tools of the SNPE 1.59.0.3230 SDK, which also made `vasm.dlc`:
 

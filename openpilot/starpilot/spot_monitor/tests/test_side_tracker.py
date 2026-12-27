@@ -179,3 +179,16 @@ def test_a_close_car_is_not_mistaken_for_the_far_one_seen_before():
     box = Detection(max(inner, cabin.inner), min(outer, cabin.outer), np.exp(height), 0.9)
     warned.append(any(track.blind_spot for track in tracker.step(i * 0.15, {"cabin": [box]}, 20.0)))
   assert not any(warned[4:20]) and all(warned[22:])
+
+
+def test_the_size_of_a_far_van_is_not_passed_on_to_a_close_car():
+  """The far one showed its wheels, so its size is settled. The close one, in the same direction, does not show any."""
+  tracker, wide, warned = SideTracker(LEFT), LEFT[0], []
+  for i in range(34):
+    s, y, size = (16 - 0.3 * i, 12.0, VAN) if i < 30 else (0.0, 3.0, CAR)
+    state = np.array([s, 0.0, y])
+    inner, outer, height = expected(state, wide, size)
+    wheels = expected_wheels(state, size) if i < 30 else np.nan
+    box = Detection(max(inner, wide.inner), min(outer, wide.outer), np.exp(height), 0.9, wheels)
+    warned.append(any(track.blind_spot for track in tracker.step(i * 0.15, {"wide": [box]}, 20.0)))
+  assert not any(warned[:30]) and warned[-1]
