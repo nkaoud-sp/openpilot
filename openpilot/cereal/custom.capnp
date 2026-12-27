@@ -506,6 +506,17 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
   wideObservation @2 :Observation;
   # Main narrow road camera, unmirrored; absent unless that lane has published.
   roadObservation @3 :Observation;
+  # Car tracker only: it is running, and the vehicles it follows in the lanes beside ours.
+  tracking @4 :Bool;
+  trackedCars @5 :List(TrackedCar);
+
+  struct TrackedCar {
+    id @0 :UInt32;  # Unique per side while the car is followed.
+    left @1 :Bool;  # As seen by the driver.
+    ahead @2 :Float32;  # m from the cameras to the car's middle, negative behind.
+    aside @3 :Float32;  # m from the cameras to its near side.
+    warning @4 :Bool;  # In the blind spot.
+  }
 
   struct Observation {
     version @0 :UInt16;

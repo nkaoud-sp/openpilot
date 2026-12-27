@@ -9,6 +9,7 @@ import raylib_nb as rl
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.ui.sunnypilot.onroad.tracker_bars import TrackerBars
 
 # Car BSM stays amber. All camera-based warnings use red edge bars, with their
 # vertical position identifying the camera source.
@@ -41,6 +42,8 @@ class BlindSpotIndicators:
     self._road_left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
     self._road_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
 
+    self._tracker_bars = TrackerBars(1 / gui_app.target_fps)
+
   def update(self) -> None:
     # Independent indications: the car's BSM is the amber icon; cameras use
     # red edge zones. Multiple sources can show at once.
@@ -48,8 +51,10 @@ class BlindSpotIndicators:
     self._car_left_filter.update(1.0 if CS.leftBlindspot else 0.0)
     self._car_right_filter.update(1.0 if CS.rightBlindspot else 0.0)
     shown = ui_state.vasm.show_edge_bars
-    self._vasm_left_filter.update(1.0 if shown and ui_state.vision_asm_left else 0.0)
-    self._vasm_right_filter.update(1.0 if shown and ui_state.vision_asm_right else 0.0)
+    self._tracker_bars.update(ui_state.vasm.cars if shown else [])
+    # A car the tracker warns about has its own moving bar. The fixed one stays for warnings without a position.
+    self._vasm_left_filter.update(1.0 if shown and ui_state.vision_asm_left and not self._tracker_bars.warns(left=True) else 0.0)
+    self._vasm_right_filter.update(1.0 if shown and ui_state.vision_asm_right and not self._tracker_bars.warns(left=False) else 0.0)
     self._front_left_filter.update(1.0 if shown and ui_state.vision_front_left else 0.0)
     self._front_right_filter.update(1.0 if shown and ui_state.vision_front_right else 0.0)
     self._road_left_filter.update(1.0 if shown and ui_state.vision_road_left else 0.0)
@@ -71,6 +76,7 @@ class BlindSpotIndicators:
     self._draw_side(self._txt_blind_spot_left, left_x, y, self._car_left_filter, self._vasm_left_filter)
     self._draw_side(self._txt_blind_spot_right, right_x, y, self._car_right_filter, self._vasm_right_filter)
     self._draw_camera_bars(rect)
+    self._tracker_bars.render(rect)
 
   def _draw_camera_bars(self, rect: rl.Rectangle) -> None:
     """Draw camera warnings in three equal vertical zones on both screen edges."""

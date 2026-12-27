@@ -137,7 +137,8 @@ class TweaksLayout(Widget):
     self._vasm_tracker = toggle_item_sp(
       title=lambda: tr("Track Cars Around You (Test)"),
       description=lambda: tr("Replace the V-ASM models with a tracker that follows each car from the front wide camera to the cabin " +
-                            "camera and back, also while neither camera sees it. V-ASM warnings must be on. Display only and still " +
+                            "camera and back, also while neither camera sees it. A bar at the screen's edge moves down as a car in the next " +
+                            "lane comes alongside, and turns red in the blind spot. V-ASM warnings must be on. Display only and still " +
                             "being tested: keep checking your mirrors. Can only be changed while parked."),
       param=TRACKER_KEY,
       enabled=ui_state.is_offroad,

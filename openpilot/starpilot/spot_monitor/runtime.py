@@ -83,6 +83,16 @@ class Observation:
   right_source_mono_ns: int
   runtime_state: str = ""
   lane: str = LANE_CABIN
+  cars: tuple["TrackedCar", ...] | None = None  # From the car tracker; None when V-ASM's own models run.
+
+
+@dataclass(frozen=True)
+class TrackedCar:
+  id: int
+  left: bool
+  ahead: float
+  aside: float
+  warning: bool
 
 
 @dataclass(frozen=True)
@@ -187,6 +197,10 @@ class SpotMonitorPublisher:
     event.logMonoTime = max(o.observed_mono_ns for o in lanes)
     for lane, latest in self.latest.items():
       _write_observation(event.spotMonitorState.init(LANE_WIRE[lane]), latest)
+      if latest.cars is not None and latest.status == "valid":
+        event.spotMonitorState.tracking = True
+        for wire, car in zip(event.spotMonitorState.init("trackedCars", len(latest.cars)), latest.cars, strict=True):
+          wire.id, wire.left, wire.ahead, wire.aside, wire.warning = car.id, car.left, car.ahead, car.aside, car.warning
     self.pm.send("spotMonitorState", event)
 
 

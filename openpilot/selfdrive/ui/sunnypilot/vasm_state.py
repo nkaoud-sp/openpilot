@@ -8,6 +8,9 @@ from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.starpilot.spot_monitor.recording import KEY as RECORDING_KEY
 
 REFRESH_NS = 1_000_000_000
+CARS_TTL_S = 0.5  # Tracked cars move: older positions are not shown.
+
+
 class VASMState:
   def __init__(self):
     self._reader = ObservationReader("observation")  # Cabin lane.
@@ -25,6 +28,7 @@ class VASMState:
     self.road_left = False
     self.road_right = False
     self.road_sides = {'left': None, 'right': None}
+    self.cars: list = []  # Followed by the car tracker, in the lanes beside ours.
     self.status_lines: list[str] = []
     self.recording = False  # A V-ASM test recording is running.
     self.show_edge_bars = True
@@ -90,6 +94,11 @@ class VASMState:
                        'right': road.display_right if road else None}
     self.road_left = bool(road and road.display_left.warning)
     self.road_right = bool(road and road.display_right.warning)
+
+    self.cars = []
+    if warning is not None and warning.session_id and sm.valid['spotMonitorState'] and sm['spotMonitorState'].tracking and \
+       time.monotonic() - sm.recv_time['spotMonitorState'] <= CARS_TTL_S:
+      self.cars = list(sm['spotMonitorState'].trackedCars)
 
     if sm.seen['spotMonitorState']:
       age = time.monotonic() - sm.recv_time['spotMonitorState']

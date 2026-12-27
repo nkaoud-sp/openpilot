@@ -107,7 +107,8 @@ one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the wi
 ## Live on the DSP
 
 Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v2` and the tracker instead of V-ASM's own models from the
-next drive. It warns through V-ASM's edge bars and never controls the car. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
+next drive. It never controls the car. Each car in the next lane has a bar at that edge of the screen: at the top 30 m or more
+ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
 
 **Not yet run on a comma.** The first status line on the driving screen shows what is unknown: `tracker valid, N ms a look, busy N%`.

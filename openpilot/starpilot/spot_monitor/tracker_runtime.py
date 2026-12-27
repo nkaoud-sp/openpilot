@@ -21,7 +21,7 @@ from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
 from openpilot.starpilot.spot_monitor.preferences import SavedPreferences, read_preferences
 from openpilot.starpilot.spot_monitor.runtime import (BASE_INTERVAL_NS, FRAME_RETRY_SECONDS, HEALTH_INTERVAL_NS, HEARTBEAT_NS,
                                                       MODEL_RETRY_NS, RESUME_SKEW_NS, SETTINGS_REFRESH_NS, SOURCE_TTL_NS,
-                                                      START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation,
+                                                      START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation, TrackedCar,
                                                       SpotMonitorPublisher, busy_percent, cabin_client_factory,
                                                       front_client_factory, receive_cabin)
 from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, VIEWS, SideTracker, from_box
@@ -57,11 +57,11 @@ class TrackerRuntime:
     self.clock_offset_ns: int | None = None
     self.last_eof_boot_ns, self.last_frame_id = 0, -1
 
-  def _send(self, now_ns: int, boot_ns: int = 0, eof_ns: int = 0, frame_id: int = 0, warnings=(False, False), confidence=(0.0, 0.0)) -> None:
+  def _send(self, now_ns: int, boot_ns: int = 0, eof_ns: int = 0, frame_id: int = 0, warnings=(False, False), confidence=(0.0, 0.0), cars=()) -> None:
     source_ns = eof_ns - (boot_ns - now_ns) if eof_ns else 0
     self.emit(Observation(self.session, self.sequence, self.status, self.saved.fingerprint, MODEL_SHA256 if self.inference else "",
                           now_ns, boot_ns, eof_ns, frame_id, "", *warnings, *confidence, frame_id, frame_id, eof_ns, eof_ns,
-                          source_ns, source_ns, self.runtime_state))
+                          source_ns, source_ns, self.runtime_state, cars=tuple(cars)))
     self.last_emit_ns = now_ns
 
   def _reset(self, status: str, reason: str) -> None:
@@ -160,14 +160,16 @@ class TrackerRuntime:
         self.inference = None
         self._reset("unavailable", f"inference ({error})")
         return
-      warnings, confidence, lanes = [], [], []
+      warnings, confidence, lanes, cars = [], [], [], []
       for side, cameras in CAMERA_SIDES.items():  # Left, then right, as seen by the driver.
         found = {camera: [from_box(box, camera, side) for box in boxes[camera, window]] for camera, window in cameras.items()}
         tracks = self.trackers[side].step(eof_ns / 1e9, found, speed)
         beside = [track.trust for track in tracks if track.blind_spot and track.heading(speed) == "along"]
         warnings.append(bool(beside))
-        moving = [track.lane for track in tracks if track.trusted and track.heading(speed) == "along"]
-        lanes.append(f"{side[0].upper()} {moving.count('next')} next {moving.count('further')} further")
+        moving = [track for track in tracks if track.trusted and track.heading(speed) == "along"]
+        near = [track for track in moving if track.lane == "next"]
+        lanes.append(f"{side[0].upper()} {len(near)} next {len(moving) - len(near)} further")
+        cars += [TrackedCar(track.id, side == "left", float(track.state[0]), float(track.state[2]), track.blind_spot) for track in near]
         confidence.append(min(max(beside, default=0.0), 1.0))
       after = self.pair_clock()
       if after is None or abs(after[1] - after[0] - offset_ns) > RESUME_SKEW_NS:
@@ -180,7 +182,7 @@ class TrackerRuntime:
       self.status = "valid"
       self.sequence += 1
       self.runtime_state = f"tracker valid, {duration_ns / 1e6:.0f} ms a look, busy {busy_percent(duration_ns)}% | {' | '.join(lanes)}"
-      self._send(after[0], after[1], eof_ns, frame_id, warnings, confidence)
+      self._send(after[0], after[1], eof_ns, frame_id, warnings, confidence, cars)
       if now_ns - self.last_log_ns >= HEALTH_INTERVAL_NS:
         self.last_log_ns = now_ns
         cloudlog.event("vasm.tracker", status="valid", look_ms=duration_ns / 1e6, frame_age_ms=(after[1] - eof_ns) / 1e6)

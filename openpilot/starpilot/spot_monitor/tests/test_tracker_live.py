@@ -206,6 +206,9 @@ def test_a_car_beside_us_warns_on_its_own_side_and_clears(monkeypatch, window, l
     warning = drive.tick()
   assert (warning.display_left.warning, warning.display_right.warning) == (left, not left)
   state = drive.sent[-1].spotMonitorState.observation.runtimeState
+  assert drive.sent[-1].spotMonitorState.tracking
+  car, = drive.sent[-1].spotMonitorState.trackedCars
+  assert car.left == left and car.warning and abs(car.ahead + 5) < 2 and abs(car.aside - 2) < 1.5
   assert "tracker valid" in state and f"{'L' if left else 'R'} 1 next 0 further" in state
   drive.detector.boxes.clear()
   for _ in range(60):
@@ -231,6 +234,7 @@ def test_a_failed_model_clears_the_warning_and_is_loaded_again(monkeypatch):
   drive.detector.error = RuntimeError("DSP died")
   warning = drive.tick()
   assert not warning.display_left.warning and drive.detector.closed
+  assert not drive.sent[-1].spotMonitorState.tracking and not len(drive.sent[-1].spotMonitorState.trackedCars)
   assert "DSP died" in drive.sent[-1].spotMonitorState.observation.runtimeState
   drive.detector.error = None
   for _ in range(20):
