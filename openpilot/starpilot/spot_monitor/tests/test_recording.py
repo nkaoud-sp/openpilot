@@ -52,6 +52,16 @@ def rlog(path: Path):
       message = messaging.new_message("carState")
       message.carState.vEgo, message.carState.leftBlindspot = 20.5, True
       data += message.to_bytes()
+    message = messaging.new_message("modelV2")
+    message.modelV2.timestampEof = i * 50_000_000
+    for lines, places in ((message.modelV2.init("laneLines", 4), (-5.4, -1.8, 1.8, 5.4)), (message.modelV2.init("roadEdges", 2), (-6, 9))):
+      for line, y in zip(lines, places, strict=True):
+        line.y = [y + 0.1 * k for k in range(33)]
+    message.modelV2.laneLineProbs, message.modelV2.roadEdgeStds = [0.5, 1, 1, 0.25], [0.1, 0.2]
+    data += message.to_bytes()
+  message = messaging.new_message("extrinsicsCalibration")
+  message.extrinsicsCalibration.rpyCalib, message.extrinsicsCalibration.height = [0, 0.05, 0.01], [1.25]
+  data += message.to_bytes()
   message = messaging.new_message("spotMonitorState")
   side = message.spotMonitorState.init("wideObservation").left
   side.status, side.confidence, side.warning = "warning", 0.9, True
@@ -88,6 +98,10 @@ def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
   data = json.loads(gzip.decompress((tmp_path / "3/log.json.gz").read_bytes()))
   assert [f["frame"] for f in data["frames"]["cabin"]] == list(range(100, 100 + FRAMES))
   assert len(data["car"]) == FRAMES and data["car"][0]["v"] == 20.5 and data["car"][0]["bsm_l"] is True
+  assert [x["eof"] for x in data["lanes"]] == [i * 50_000_000 for i in range(0, FRAMES, 4)]
+  assert data["lanes"][0]["lines"][3] == [5.4, 5.8, 6.2, 6.6] and data["lanes"][0]["probs"] == [0.5, 1, 1, 0.25]
+  assert data["lanes"][0]["edges"][0][0] == -6 and data["lanes"][0]["edge_stds"] == [0.1, 0.2]
+  assert data["calibration"][0] == {"t": data["calibration"][0]["t"], "rpy": [0, 0.05, 0.01], "height": [1.25]}
   assert data["vasm"][0]["wide"]["left"] == {"status": "warning", "confidence": 0.9, "warning": True, "frame": 0}
   for camera, side in WINDOWS:
     run("ffmpeg", "-i", str(tmp_path / f"3/{camera}_{side}.mp4"), "-f", "rawvideo", "-pix_fmt", "yuv420p", str(tmp_path / f"{camera}_{side}.yuv"))

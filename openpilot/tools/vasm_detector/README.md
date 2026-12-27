@@ -1,13 +1,14 @@
 # Side-window car detector (experimental)
 
 Trains a small vehicle detector for the wide and cabin cameras: the first step from V-ASM's per-window yes/no towards
-tracking a car from one camera to the other. Offline tooling only. Nothing here runs on the device or changes V-ASM.
+tracking a car from one camera to the other. Offline tooling only; "Live on the DSP" below says what runs on the device.
 
 ## Recordings
 
 Settings > Tweaks > "Record for V-ASM" records all three cameras, parked or driving. While parked afterwards, the device
 makes one zip per five minutes in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
-side windows, speed, steering, blinkers, the car's own blind-spot sensors and V-ASM's output. With Settings > Developer >
+side windows, speed, steering, blinkers, the driving model's lane lines, the camera calibration, the car's own blind-spot sensors
+and V-ASM's output. With Settings > Developer >
 "copyparty Service" on, download it from `http://DEVICE_IP:8080/vasm`. Recordings can show people and plates: do not commit them.
 
 ## Tracking
@@ -62,6 +63,33 @@ frames of a third drive, labelled by eye (`train --extra FOLDER --epochs 16`). O
   and three short alerts on real vehicles, one of them close beside us (29:29).
 - The missed warning (28:14.8): a close car took over the track of a farther one, so it was placed too far away.
 - On comma10k's held-out windows `v2` is about the same: AP50 0.739 cabin, 0.599 wide.
+
+### Next lane or further away
+
+A vehicle counts as being in the next lane if its near side is less than 5 m from the cameras. Its distance used to come from its
+size alone, with every vehicle taken for a 1.75 m high car, so trucks were placed too near. Now:
+
+- The wide camera's box ends where the wheels meet the road, and lower means nearer. `CAMERA_HEIGHT` and `CAMERA_PITCH` are fitted
+  to this car's drives; for ordinary cars the wheels are then within about 0.6 degrees of the prediction half of the time.
+- Each vehicle is followed as a car, a van and a truck at once. Only the wheels can settle it; until then it is taken for a car.
+- Unsure counts as the next lane, on purpose: a needless warning is better than a missing one.
+
+The same drives and detections at 10 Hz, before and after. The settings were chosen on these drives, so this is not an independent test:
+
+| | before | after |
+|---|---|---|
+| BSM warnings with no alert (44, some split in two) | 2 | 0 |
+| Clear next-lane vehicles, labelled by eye, called further away | 2/20 | 2/20 |
+| Clear further-away vehicles, labelled by eye, called next lane | 0/19 | 0/20 |
+| Known false alerts | 12 (27 s) | 14 (26 s) |
+| All alerts together | 412 s | 452 s |
+
+- The missed warning at 28:14.8 is caught.
+- Four alerts of a second or more went away. By eye those vehicles are in the second lane or further, for one truck by measuring the
+  lane line and its wheels.
+- About twenty alerts are new, mostly close vehicles. The longest, 8 s on the left at 7:36, is a wall.
+- The lane lines of the driving model (its four lines include the far line of each lane beside ours) are recorded from now on, but
+  not used yet.
 
 YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
 

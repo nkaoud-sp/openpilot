@@ -28,11 +28,13 @@ from openpilot.starpilot.spot_monitor.recording import PROGRESS_KEY, exports_roo
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS, windows_for
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 
-EXPORTED_ATTR = "user.vasm_exported"
+EXPORTED_ATTR = "user.vasm_exported_lanes"  # Renamed when lanes were added, so that older recordings are copied again.
 VIDEOS = {"wide": "ecamera.hevc", "cabin": "dcamera.hevc"}
 INDEXES = {"wideRoadEncodeIdx": "wide", "cabinEncodeIdx": "cabin", "narrowRoadEncodeIdx": "narrow"}
 OUTPUT_SIZE = (640, 512)  # Twice the detector's input, so labels can be made from it.
 CAR_STATE_EVERY = 5  # 100 Hz to the cameras' 20 Hz.
+LANES_EVERY = 4  # 20 Hz to 5 Hz.
+LANE_POINTS = (0, 4, 8, 12)  # Of the driving model's 33 distances: 0, 3, 12 and 27 m ahead.
 MAX_EXPORTS_BYTES = 10 * 1024 ** 3
 IDLE_SECONDS = 10
 PART_SEGMENTS = 5  # Minutes per zip.
@@ -86,12 +88,16 @@ def _side(side) -> dict:
           "frame": int(side.sourceFrameId)}
 
 
+def _points(line) -> list[float]:
+  return [round(line.y[i], 2) for i in LANE_POINTS if i < len(line.y)]
+
+
 def read_log(path: Path) -> tuple[dict, str | None]:
   """The few signals the tracker needs, and what is wrong with the log, if anything. `video` is the frame's place in the MP4."""
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
-  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": []}
-  seen = 0
+  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": []}
+  seen = models = 0
   try:
     for event in log.Event.read_multiple_bytes(data):
       kind = event.which()
@@ -110,8 +116,18 @@ def read_log(path: Path) -> tuple[dict, str | None]:
         result["vasm"].append({"t": event.logMonoTime} | {
           name: {"left": _side(getattr(state, field).left), "right": _side(getattr(state, field).right)}
           for name, field in (("cabin", "observation"), ("wide", "wideObservation"), ("narrow", "roadObservation"))})
-      elif kind == "liveCalibration":
-        result["calibration"].append({"t": event.logMonoTime, "rpy": [round(v, 5) for v in event.liveCalibration.rpyCalib]})
+      elif kind == "extrinsicsCalibration":
+        calibration = event.extrinsicsCalibration
+        result["calibration"].append({"t": event.logMonoTime, "rpy": [round(v, 5) for v in calibration.rpyCalib],
+                                      "height": [round(v, 3) for v in calibration.height]})
+      elif kind == "modelV2":
+        if models % LANES_EVERY == 0:
+          model = event.modelV2
+          # Left to right: the far line of the lane to our left, our own two, the far line to our right. Meters, right is positive.
+          result["lanes"].append({"eof": model.timestampEof, "lines": [_points(line) for line in model.laneLines],
+                                  "probs": [round(p, 3) for p in model.laneLineProbs], "edges": [_points(edge) for edge in model.roadEdges],
+                                  "edge_stds": [round(s, 2) for s in model.roadEdgeStds]})
+        models += 1
   except capnp.KjException as error:  # Cut short by a power loss: everything before the cut is still good.
     return result, f"log ends early: {error}"
   if not any(result["frames"].values()):

@@ -160,12 +160,14 @@ class TrackerRuntime:
         self.inference = None
         self._reset("unavailable", f"inference ({error})")
         return
-      warnings, confidence = [], []
+      warnings, confidence, lanes = [], [], []
       for side, cameras in CAMERA_SIDES.items():  # Left, then right, as seen by the driver.
         found = {camera: [from_box(box, camera, side) for box in boxes[camera, window]] for camera, window in cameras.items()}
         tracks = self.trackers[side].step(eof_ns / 1e9, found, speed)
         beside = [track.trust for track in tracks if track.blind_spot and track.heading(speed) == "along"]
         warnings.append(bool(beside))
+        moving = [track.lane for track in tracks if track.trusted and track.heading(speed) == "along"]
+        lanes.append(f"{side[0].upper()} {moving.count('next')} next {moving.count('further')} further")
         confidence.append(min(max(beside, default=0.0), 1.0))
       after = self.pair_clock()
       if after is None or abs(after[1] - after[0] - offset_ns) > RESUME_SKEW_NS:
@@ -177,7 +179,7 @@ class TrackerRuntime:
         return
       self.status = "valid"
       self.sequence += 1
-      self.runtime_state = f"tracker valid, {duration_ns / 1e6:.0f} ms a look, busy {busy_percent(duration_ns)}%"
+      self.runtime_state = f"tracker valid, {duration_ns / 1e6:.0f} ms a look, busy {busy_percent(duration_ns)}% | {' | '.join(lanes)}"
       self._send(after[0], after[1], eof_ns, frame_id, warnings, confidence)
       if now_ns - self.last_log_ns >= HEALTH_INTERVAL_NS:
         self.last_log_ns = now_ns

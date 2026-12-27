@@ -205,7 +205,8 @@ def test_a_car_beside_us_warns_on_its_own_side_and_clears(monkeypatch, window, l
   for _ in range(15):
     warning = drive.tick()
   assert (warning.display_left.warning, warning.display_right.warning) == (left, not left)
-  assert "tracker valid" in drive.sent[-1].spotMonitorState.observation.runtimeState
+  state = drive.sent[-1].spotMonitorState.observation.runtimeState
+  assert "tracker valid" in state and f"{'L' if left else 'R'} 1 next 0 further" in state
   drive.detector.boxes.clear()
   for _ in range(60):
     warning = drive.tick()

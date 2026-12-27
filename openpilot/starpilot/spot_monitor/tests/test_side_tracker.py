@@ -3,7 +3,8 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, CONFIRM_HITS, VIEWS, Detection, SideTracker, expected, from_box
+from openpilot.starpilot.spot_monitor.side_tracker import (CAMERA_SIDES, CAR, TRUCK, VAN, CONFIRM_HITS, VIEWS, Detection,
+                                                           SideTracker, expected, expected_wheels, from_box)
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS
 
 LEFT = VIEWS["left"]
@@ -118,3 +119,33 @@ def test_only_what_the_detector_is_sure_of_fills_the_blind_spot(score, counts):
     seen = {camera: [Detection(d.inner, d.outer, d.height, score) for d in found] for camera, found in see(-1.0, 3.0).items()}
     tracks = tracker.step(i / 20, seen)
   assert any(track.blind_spot for track in tracks) == counts
+
+
+def approach(size, y, seed, hz=10):
+  """A vehicle we pass, seen ahead with its wheels first, then beside us. Yields its place and what is followed."""
+  tracker, rng = SideTracker(LEFT), np.random.default_rng(seed)
+  for i in range(8 * hz):
+    s = 30 - 5 * i / hz
+    seen = {}
+    for view in LEFT:
+      inner, outer, height = expected(np.array([s, 0.0, y]), view, size)
+      inner, outer = max(inner, view.inner), min(outer, view.outer)
+      noise = rng.normal(0, (1.0, 1.0, 0.1, 0.7))
+      if outer - inner > 6:
+        wheels = min(expected_wheels(np.array([s, 0.0, y]), size), 21.0) + noise[3] if view.camera == "wide" else np.nan
+        seen[view.camera] = [Detection(max(inner + noise[0], view.inner), min(outer + noise[1], view.outer), np.exp(height + noise[2]), 0.9, wheels)]
+    yield s, tracker.step(i / hz, seen, 20.0)
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("size", [CAR, VAN, TRUCK])
+def test_any_vehicle_in_the_next_lane_warns(size, seed):
+  beside = [any(track.blind_spot for track in tracks) for s, tracks in approach(size, 2.8, seed) if -4 < s < 0]
+  assert np.mean(beside) > 0.9
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("size", [CAR, TRUCK])
+def test_vehicle_two_lanes_over_is_further_away(size, seed):
+  tracks = [track for s, found in approach(size, 7.5, seed) if -4 < s < 0 for track in found]
+  assert tracks and np.mean([track.blind_spot for track in tracks]) < 0.1 and np.mean([track.lane == "further" for track in tracks]) > 0.9
