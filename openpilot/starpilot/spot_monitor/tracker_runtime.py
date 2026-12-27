@@ -1,8 +1,8 @@
 """The car tracker, live: an optional mode of the V-ASM process that replaces its per-window models on the DSP.
 
 Ten times a second it looks at the four side windows of the cabin and wide road cameras, follows cars from one camera to
-the other (side_tracker.py), and publishes a warning while one of them is in a blind spot. It uses the cameras and our own
-speed, never the car's blind-spot sensors. Display only, through V-ASM's message and warnings.
+the other (side_tracker.py), and publishes a warning while one of them is in a blind spot. It uses the cameras, our own
+speed and the driving model's lane lines (from the cameras too), never the car's blind-spot sensors. Display only, through V-ASM's message and warnings.
 """
 
 from collections.abc import Callable
@@ -24,12 +24,15 @@ from openpilot.starpilot.spot_monitor.runtime import (BASE_INTERVAL_NS, FRAME_RE
                                                       START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation, TrackedCar,
                                                       SpotMonitorPublisher, busy_percent, cabin_client_factory,
                                                       front_client_factory, receive_cabin)
+from openpilot.starpilot.spot_monitor.side_lanes import POINTS, UNKNOWN, Road, RoadReader
 from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, VIEWS, SideTracker, from_box
 from openpilot.starpilot.spot_monitor.tracker_inference import MODEL_SHA256, TrackerInference, crop_window
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
 CAMERAS = ("cabin", "wide")
 MAX_CAMERA_SKEW_NS = 30_000_000  # Both pictures of one look; the cameras run in step at 20 Hz.
+
+LANES_TTL_NS = 500_000_000  # Older lane lines are not used.
 
 
 class TrackerRuntime:
@@ -54,6 +57,8 @@ class TrackerRuntime:
     self.clients: dict[str, Any] = {}
     self.looks: dict[str, tuple[int, int, dict]] = {}  # Camera -> end of frame, frame id, window crops.
     self.trackers = {side: SideTracker(views) for side, views in VIEWS.items()}
+    self.road_readers = {side: RoadReader(side) for side in VIEWS}
+    self.roads, self.lanes_eof_ns = dict.fromkeys(VIEWS, UNKNOWN), 0
     self.clock_offset_ns: int | None = None
     self.last_eof_boot_ns, self.last_frame_id = 0, -1
 
@@ -127,6 +132,23 @@ class TrackerRuntime:
     return len(self.looks) == len(CAMERAS) and abs(self.looks["cabin"][0] - self.looks["wide"][0]) <= MAX_CAMERA_SKEW_NS and \
            self.looks["cabin"][0] > self.last_eof_boot_ns
 
+  def _read_roads(self, eof_ns: int, speed: float) -> dict[str, Road]:
+    """Both sides of the road at about this moment, or nothing known: the tracker then goes by distance alone."""
+    model = self.messages["modelV2"]
+    model_eof_ns = model.timestampEof
+    if abs(eof_ns - model_eof_ns) > LANES_TTL_NS or min(len(model.laneLines), len(model.laneLineProbs)) < 4 or \
+       min(len(model.roadEdges), len(model.roadEdgeStds)) < 2:
+      return dict.fromkeys(VIEWS, UNKNOWN)
+    if model_eof_ns != self.lanes_eof_ns:
+      if not 0 < model_eof_ns - self.lanes_eof_ns <= LANES_TTL_NS:  # Not seen for a while: the road may have changed.
+        for reader in self.road_readers.values():
+          reader.reset()
+        self.lanes_eof_ns = model_eof_ns
+      dt, self.lanes_eof_ns = (model_eof_ns - self.lanes_eof_ns) / 1e9, model_eof_ns
+      lines, edges = ([[line.y[i] for i in POINTS] for line in found] for found in (model.laneLines, model.roadEdges))
+      self.roads = {side: reader.update(dt, speed, lines, model.laneLineProbs, edges, model.roadEdgeStds) for side, reader in self.road_readers.items()}
+    return self.roads
+
   def tick(self) -> None:
     self.waiting_for_frame = False
     self.messages.update(0)
@@ -160,10 +182,11 @@ class TrackerRuntime:
         self.inference = None
         self._reset("unavailable", f"inference ({error})")
         return
+      roads = self._read_roads(eof_ns, speed)
       warnings, confidence, lanes, cars = [], [], [], []
       for side, cameras in CAMERA_SIDES.items():  # Left, then right, as seen by the driver.
         found = {camera: [from_box(box, camera, side) for box in boxes[camera, window]] for camera, window in cameras.items()}
-        tracks = self.trackers[side].step(eof_ns / 1e9, found, speed)
+        tracks = self.trackers[side].step(eof_ns / 1e9, found, speed, roads[side])
         beside = [track.trust for track in tracks if track.blind_spot and track.heading(speed) == "along"]
         warnings.append(bool(beside))
         moving = [track for track in tracks if track.trusted and track.heading(speed) == "along"]
@@ -209,7 +232,7 @@ def main() -> None:
   stop = threading.Event()
   for number in (signal.SIGINT, signal.SIGTERM):
     signal.signal(number, lambda _signal, _frame: stop.set())
-  messages = messaging.SubMaster(["deviceState", "carState"])
+  messages = messaging.SubMaster(["deviceState", "carState", "modelV2"])
   publisher = SpotMonitorPublisher(messaging.PubMaster(["spotMonitorState"]))
   runtime = TrackerRuntime(Params(), messages, {"cabin": lambda: cabin_client_factory(VisionIpcClient, VisionStreamType),
                                                 "wide": lambda: front_client_factory(VisionIpcClient, VisionStreamType)}, publisher.publish)

@@ -88,8 +88,19 @@ The same drives and detections at 10 Hz, before and after. The settings were cho
 - Four alerts of a second or more went away. By eye those vehicles are in the second lane or further, for one truck by measuring the
   lane line and its wheels.
 - About twenty alerts are new, mostly close vehicles. The longest, 8 s on the left at 7:36, is a wall.
-- The lane lines of the driving model (its four lines include the far line of each lane beside ours) are recorded from now on, but
-  not used yet.
+
+The driving model's lane lines and road edges (`starpilot/spot_monitor/side_lanes.py`) now replace the fixed 5 m when they are clear.
+They come from the cameras too. On 31 minutes of driving with a car that was recognized:
+
+- The far line of the lane beside ours is clear (probability over 0.5) 44% of the time on the left and 32% on the right. The lane then
+  measures 3.4 to 4.1 m and the line moves about 7 cm between readings. Otherwise our own line plus 3.7 m is used, and without that, 5 m.
+- A road edge within 3.2 m of the cameras leaves no room for a car, so nothing there counts. During the 44 BSM warnings the edge was
+  never nearer than 5.5 m. It has to last 15 m of driving, as the blind spot is behind the cameras.
+- BSM warnings with no alert stay at 0 of 44, and known false alerts at 14 (26 s): those are mostly on city streets that do have room.
+- Four alerts went away for vehicles beyond the line, and one for cars on a service road behind a kerb. About nine short ones are new;
+  the three looked at are vehicles just beyond a faint line.
+- Seen with the lines drawn in, three of the 20 "next lane" labels above were wrong: those vehicles are in the second lane, as the
+  tracker says.
 
 YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
 

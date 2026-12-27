@@ -261,3 +261,29 @@ def test_trouble_clears_the_warning(monkeypatch, trouble):
   for _ in range(12):
     warning = drive.tick(**options)
   assert not warning.display_left.warning
+
+
+def show_road(drive, left_edge, left_line=5.4, probability=0.9, late_ns=0):
+  """The driving model's lines and edges, the same all the way ahead."""
+  model = messaging.new_message("modelV2").modelV2
+  model.timestampEof = drive.clock[0] + STEP_NS + BOOT_OFFSET_NS - 20_000_000 - late_ns
+  model.laneLines = [{"y": [y] * 33} for y in (-left_line, -1.7, 1.8, 5.5)]
+  model.laneLineProbs = [probability] * 4
+  model.roadEdges = [{"y": [y] * 33} for y in (-left_edge, 9.0)]
+  model.roadEdgeStds = [0.2, 0.2]
+  drive.messages.values["modelV2"] = model
+
+
+@pytest.mark.parametrize(("road", "warns"), [
+  ({"left_edge": 8.0}, True),
+  ({"left_edge": 2.4}, False),  # A wall right beside us: whatever is seen there is not a car in the next lane.
+  ({"left_edge": 2.4, "late_ns": 2_000_000_000}, True),  # Too old to go by.
+])
+def test_the_road_edge_can_rule_out_a_car(monkeypatch, road, warns):
+  drive = Drive(monkeypatch)
+  beside(drive)
+  for _ in range(30):
+    show_road(drive, **road)
+    warning = drive.tick()
+  assert warning.display_left.warning == warns
+  assert drive.runtime.status == "valid"

@@ -29,7 +29,8 @@ class Messages:
     self.logMonoTime = dict.fromkeys(self.seen, clock[0])
     self.recv_time = dict.fromkeys(self.seen, clock[0] / 1e9)
     self.values = {"deviceState": State(started=True, cpuUsagePercent=[10.0] * 8),
-                   "carState": State(canValid=True, gearShifter=car.CarState.GearShifter.drive)}
+                   "carState": State(canValid=True, gearShifter=car.CarState.GearShifter.drive),
+                   "modelV2": State(timestampEof=0, laneLines=[], laneLineProbs=[], roadEdges=[], roadEdgeStds=[])}
 
   def __getitem__(self, name):
     return self.values[name]

@@ -12,7 +12,9 @@ a few degrees are hidden between the two cameras: a car beside us is nearly alwa
 A truck far away and a car nearby look equally large. Where the wheels meet the road tells them apart, so each vehicle is
 followed as a car, a van and a truck at once until one fits best. If any likely reading puts it in the next lane, it counts.
 
-Coarse on purpose: there are three sizes, the road is straight, and lane changes are only slow drifts of `y`.
+The driving model's lane lines and road edges, when known, say where that lane ends and whether there is one (side_lanes.py).
+
+Coarse on purpose: there are three sizes, cars move as on a straight road, and lane changes are only slow drifts of `y`.
 """
 
 from dataclasses import dataclass, field
@@ -21,6 +23,7 @@ import math
 
 import numpy as np
 
+from openpilot.starpilot.spot_monitor.side_lanes import UNKNOWN, Road
 from openpilot.starpilot.spot_monitor.side_windows import FRAME_SIZE, INPUT_SIZE, WINDOWS
 
 CAR = (4.7, 1.8, 1.75)  # Length, width, height, m.
@@ -47,7 +50,7 @@ VIEWS = {
 CAMERA_SIDES = {"left": {"wide": "left", "cabin": "right"}, "right": {"wide": "right", "cabin": "left"}}  # Cabin is mirrored.
 
 ALERT_BEHIND, ALERT_AHEAD = -7.0, 1.0  # The blind spot, m from the cameras: any part of a car in it counts.
-NEXT_LANE = 5.0  # Near side closer than this is the next lane.
+NEXT_LANE = 5.0  # Near side closer than this is the next lane, when no lane lines are known.
 UNSURE_DEVIATIONS, UNSURE_WEIGHT = 3.0, 2.0  # Readings this far from the best one still count as possibly the next lane.
 ACCELERATION = 2.0  # m/s^2 a car may speed up or slow down against the constant-speed prediction.
 LATERAL_DRIFT = 0.3  # m per square root of a second.
@@ -229,6 +232,7 @@ class Track:
   trust: float = 0.0  # Walls and shadows are seen weakly and on and off, cars clearly and steadily.
   trusted: bool = False
   best_score: float = 0.0  # Of this moment, over the cameras.
+  road: Road = UNKNOWN
 
   @property
   def state(self) -> np.ndarray:
@@ -268,10 +272,12 @@ class Track:
     return [guess for guess in self.guesses if guess.weight > self.guesses[0].weight - UNSURE_WEIGHT and
             (guess.size == CAR or self.wheels_seen >= WHEELS_NEEDED)]
 
-  @staticmethod
-  def _in_next_lane(guess: Guess) -> bool:
+  def _in_next_lane(self, guess: Guess) -> bool:
     """Unsure counts as yes: a needless warning is better than a missing one."""
-    return guess.state[2] - UNSURE_DEVIATIONS * guess.covariance[2, 2] ** 0.5 < NEXT_LANE
+    if self.road.closed_at(guess.state[0]):
+      return False
+    limit = self.road.limit_at(guess.state[0])
+    return guess.state[2] - UNSURE_DEVIATIONS * guess.covariance[2, 2] ** 0.5 < (NEXT_LANE if limit is None else limit)
 
   @property
   def lane(self) -> str:
@@ -312,7 +318,8 @@ class SideTracker:
     self.next_id += 1
     return track
 
-  def step(self, now: float, detections: dict[str, list[Detection]], ego_speed: float = 0.0) -> list[Track]:
+  def step(self, now: float, detections: dict[str, list[Detection]], ego_speed: float = 0.0,
+           road: Road = UNKNOWN) -> list[Track]:
     """Return the cars being followed. One with `last_seen` before `now` is a prediction."""
     dt, change = (0.0, 0.0) if self.now is None else (now - self.now, ego_speed - self.ego_speed)
     self.now, self.ego_speed = now, ego_speed
@@ -335,6 +342,7 @@ class SideTracker:
           continue
         self.tracks.append(self._start(detection, view, now))
     for track in self.tracks:
+      track.road = road
       if track.last_seen == now or self._in_view(track):
         track.trust += (track.best_score - track.trust) * (1 - np.exp(-(dt or 0.05) / TRUST_TIME))
       track.trusted = track.trust > (DOUBTED if track.trusted else TRUSTED)
