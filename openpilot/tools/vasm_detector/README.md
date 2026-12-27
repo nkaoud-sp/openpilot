@@ -64,6 +64,16 @@ frames of a third drive, labelled by eye (`train --extra FOLDER --epochs 16`). O
 - The missed warning (28:14.8): a close car took over the track of a farther one, so it was placed too far away.
 - On comma10k's held-out windows `v2` is about the same: AP50 0.739 cabin, 0.599 wide.
 
+### Without a car
+
+On the device, parked or on a desk, this plays a recorded minute through the real DSP at the live speed and prints how busy it is:
+
+```
+cd /data/openpilot && python -m openpilot.tools.vasm_detector.bench
+```
+
+Nothing else runs then, so a drive will be somewhat slower. The boxes go to `tracker_bench.json.gz` next to the recordings.
+
 ### Next lane or further away
 
 A vehicle counts as being in the next lane if its near side is less than 5 m from the cameras. Its distance used to come from its
