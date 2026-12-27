@@ -168,3 +168,14 @@ def test_side_views_without_wheels_do_not_turn_a_car_into_a_far_truck():
         seen[view.camera] = [Detection(inner, outer, np.exp(height), 0.9, wheels)]
     tracks = tracker.step(i / 10, seen, 20.0)
   assert [track.lane for track in tracks] == ["next"] and tracks[0].blind_spot
+
+
+def test_a_close_car_is_not_mistaken_for_the_far_one_seen_before():
+  """Something far off is followed for 3 s when a car comes into view right beside us, in the same direction."""
+  tracker, cabin, warned = SideTracker(LEFT), LEFT[1], []
+  for i in range(30):
+    s, y = (-10 + 0.15 * i, 18.0) if i < 20 else (-4.0, 3.0)
+    inner, outer, height = expected(np.array([s, 0.0, y]), cabin)
+    box = Detection(max(inner, cabin.inner), min(outer, cabin.outer), np.exp(height), 0.9)
+    warned.append(any(track.blind_spot for track in tracker.step(i * 0.15, {"cabin": [box]}, 20.0)))
+  assert not any(warned[4:20]) and all(warned[22:])

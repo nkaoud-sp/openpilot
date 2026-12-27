@@ -68,6 +68,8 @@ FIRST_SPEED = 12.0  # m/s relative, standard deviation.
 UNLIKELY = 8.0  # A guess this much less likely (log) than the best is dropped.
 SECOND_THOUGHTS = 3.0  # The best reading of another size never gets less likely (log) than this.
 GATE = 16.0  # Largest squared mismatch, per measured value, for a detection to belong to a track.
+SURPRISE = 2.5  # A box that fits its track worse than this may be another, nearer car that came into view: follow both readings.
+NEWCOMER_PENALTY = 2.0  # Log: but more likely it is still the same car.
 CONFIRM_HITS = 3
 BIRTH_SCORE, KEEP_SCORE = 0.4, 0.25
 TRUST_TIME = 0.25  # s over which sightings count towards trusting a track.
@@ -338,6 +340,16 @@ class SideTracker:
     self.ego_speed = 0.0
     self.next_id = 1
 
+  @staticmethod
+  def _newcomer(track: Track, detection: Detection, view: View) -> list[Guess]:
+    """Where a car would be if this box were its first, nearer than the track so far."""
+    best, guesses = max(guess.weight for guess in track.guesses), []
+    for y, row in zip(FIRST_GUESSES, first_costs(detection, view, CAR), strict=True):
+      if y < track.state[2] - 1:
+        state = np.array([view.sign * FIRST_POSITIONS[np.argmin(row)], track.state[1], y])
+        guesses.append(Guess(state, np.diag([4.0, FIRST_SPEED ** 2, (0.2 * y) ** 2]), best - 0.5 * float(row.min()) - NEWCOMER_PENALTY))
+    return guesses
+
   def _start(self, detection: Detection, view: View, now: float) -> Track:
     guesses = []
     for size, penalty in ((CAR, 0.0), (VAN, LARGE_PENALTY), (TRUCK, LARGE_PENALTY)):
@@ -362,15 +374,18 @@ class SideTracker:
       if not found:
         continue
       pairs = self._pairs(view, found)
-      used_tracks, used = {}, set()
+      used_tracks, used, newcomers = {}, set(), {}
       for cost, i, j in pairs:
         if cost < GATE and i not in used_tracks and j not in used:
           used_tracks[i] = found[j]
+          if cost + self.tracks[i].confirmed > SURPRISE:
+            newcomers[i] = self._newcomer(self.tracks[i], found[j], view)
           used.add(j)
       if used_tracks:
         matched = [(guess, d) for i, d in used_tracks.items() for guess in self.tracks[i].guesses]
         Batch([guess for guess, _ in matched]).update(view, [d for _, d in matched])
         for i, d in used_tracks.items():
+          self.tracks[i].guesses += newcomers.get(i, [])
           self.tracks[i].update(d, view, now)
       for j, detection in enumerate(found):
         # A second box on a car that is already followed is not another car.
