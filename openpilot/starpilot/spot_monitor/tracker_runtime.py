@@ -188,9 +188,9 @@ class TrackerRuntime:
       for side, cameras in CAMERA_SIDES.items():  # Left, then right, as seen by the driver.
         found = {camera: [from_box(box, camera, side) for box in boxes[camera, window]] for camera, window in cameras.items()}
         tracks = self.trackers[side].step(eof_ns / 1e9, found, speed, roads[side])
-        beside = [track.trust for track in tracks if track.blind_spot and track.heading(speed) == "along"]
+        beside = [track.trust for track in tracks if track.blind_spot and track.in_traffic(speed)]
         warnings.append(bool(beside))
-        moving = [track for track in tracks if track.trusted and track.heading(speed) == "along"]
+        moving = [track for track in tracks if track.trusted and track.in_traffic(speed)]
         near = [track for track in moving if track.lane == "next"]
         lanes.append(f"{side[0].upper()} {len(near)} next {len(moving) - len(near)} further")
         cars += [TrackedCar(track.id, side == "left", float(track.state[0]), float(track.state[2]), track.blind_spot) for track in near]

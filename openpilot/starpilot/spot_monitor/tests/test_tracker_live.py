@@ -217,6 +217,15 @@ def test_a_car_beside_us_warns_on_its_own_side_and_clears(monkeypatch, window, l
   assert warning.display_left.status == "clear"
 
 
+def test_a_car_beside_us_warns_while_both_stand_still(monkeypatch):
+  drive = Drive(monkeypatch)
+  drive.messages.values["carState"].vEgo = 0.0
+  beside(drive)
+  for _ in range(15):
+    warning = drive.tick()
+  assert warning.display_left.warning and not warning.display_right.warning
+
+
 def test_nothing_runs_while_vasm_is_off(monkeypatch):
   drive = Drive(monkeypatch, enabled=False)
   beside(drive)

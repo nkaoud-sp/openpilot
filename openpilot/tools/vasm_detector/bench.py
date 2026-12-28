@@ -104,7 +104,7 @@ def replay(folder: Path, inference, *, pace: bool = True, looks: int | None = No
       for side, cameras in CAMERA_SIDES.items():
         seen = {camera: [from_box(box, camera, side) for box in boxes[camera, window]] for camera, window in cameras.items()}
         tracks = trackers[side].step(eof / 1e9, seen, car["v"], roads[side])
-        warnings[side] = any(track.blind_spot and track.heading(car["v"]) == "along" for track in tracks)
+        warnings[side] = any(track.blind_spot and track.in_traffic(car["v"]) for track in tracks)
       end = time.monotonic_ns()
       results.append({"video": frame["video"], "look_ms": (end - start) / 1e6, "parts": {**parts, "tracker": (end - detected) / 1e6}, "warnings": warnings,
                       "bsm": {"left": car["bsm_l"], "right": car["bsm_r"]},

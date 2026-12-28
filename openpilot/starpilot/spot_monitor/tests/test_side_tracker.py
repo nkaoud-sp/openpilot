@@ -192,3 +192,23 @@ def test_the_size_of_a_far_van_is_not_passed_on_to_a_close_car():
     box = Detection(max(inner, wide.inner), min(outer, wide.outer), np.exp(height), 0.9, wheels)
     warned.append(any(track.blind_spot for track in tracker.step(i * 0.15, {"wide": [box]}, 20.0)))
   assert not any(warned[:30]) and warned[-1]
+
+
+def test_a_car_waiting_beside_us_at_a_red_light_warns():
+  """Real boxes. Weak ones of the queue ahead must not keep pulling the car away from where the cabin camera plainly sees it."""
+  wide = [(15.21, 49.96, 0.31, 0.9, 16.54), (0.4, 7.09, 0.47, 0.66, 13.27), (6.82, 14.95, 0.12, 0.6, 9.14),
+          (0.77, 14.62, 0.48, 0.35, 13.07), (0.4, 6.69, 0.2, 0.26, 12.92), (8.93, 18.34, 0.14, 0.24, 9.96)]
+  boxes = {"wide": [Detection(*box) for box in wide], "cabin": [Detection(48.32, 88.24, 0.65, 0.92)]}
+  tracker = SideTracker(LEFT)
+  warned = [any(track.blind_spot and track.in_traffic(0.0) for track in tracker.step(i * 0.15, boxes, 0.0)) for i in range(100)]
+  assert all(warned[4:])
+
+
+@pytest.mark.parametrize(("own", "other", "counts"), [(0.0, 0.0, True), (3.0, 0.0, True), (10.0, 0.0, False), (10.0, 10.0, True),
+                                                     (0.0, -5.0, False)])
+def test_standing_cars_count_only_while_we_are_slow_ourselves(own, other, counts):
+  tracker = SideTracker(LEFT)
+  tracker.step(0.0, {"cabin": [Detection(48.32, 88.24, 0.65, 0.92)]}, own)
+  track = tracker.tracks[0]
+  track.guesses[0].state[1] = other - own
+  assert track.in_traffic(own) == counts

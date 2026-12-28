@@ -228,3 +228,16 @@ Read these with care:
 - Test boxes come from the same labelling as training boxes. Some parked scooters are labelled as vehicles.
 - These are single images. Nothing here measures tracking, or compares with V-ASM on the same frames.
 - Not yet run through SNPE or on the DSP. Quantization may cost accuracy.
+
+## First drive with the live tracker
+
+20 minutes of city driving, new to the detector, compared against the car's own blind-spot sensors afterwards (never used by the tracker).
+
+- 45 warnings from the car. Two got none from the tracker with nothing in the pictures near us, one was a car two lanes over. (Replayed with the
+  detections of `tracker.dlc`'s ONNX source, every third frame.)
+- Standing traffic was the big gap, and the car's sensors stay quiet there too, so comparing with them did not show it. Of 479 s below 4 m/s with a
+  car plainly beside us in the cabin camera, 42 s had a warning. Two causes, both fixed, now 470 s:
+  - Only cars moving forward counted, to leave out parked ones. Below 4 m/s of our own, standing cars now count too (`Track.in_traffic`).
+  - A weak box of the queue ahead in the wide camera could pull a track away from a car the cabin camera plainly saw. Both cameras are now compared
+    before either moves a track.
+- Still open: rows of parked cars behind the kerb on the right, passed at 40 to 90 km/h, are often followed as if they were one car driving along.

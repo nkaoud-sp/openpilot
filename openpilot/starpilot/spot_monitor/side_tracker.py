@@ -70,7 +70,10 @@ SECOND_THOUGHTS = 3.0  # The best reading of another size never gets less likely
 GATE = 16.0  # Largest squared mismatch, per measured value, for a detection to belong to a track.
 SURPRISE = 2.5  # A box that fits its track worse than this may be another, nearer car that came into view: follow both readings.
 NEWCOMER_PENALTY = 2.0  # Log: but more likely it is still the same car.
+SURPRISE_NEW = 0.5  # A track's first sightings allow almost any reading. Of two cameras, a box this much worse is another car's.
 CONFIRM_HITS = 3
+MOVING = 2.0  # m/s: slower than this a car counts as standing.
+SLOW = 4.0  # m/s of our own: so slow, a car standing beside us may as well be waiting in the same traffic as parked.
 BIRTH_SCORE, KEEP_SCORE = 0.4, 0.25
 TRUST_TIME = 0.25  # s over which sightings count towards trusting a track.
 TRUSTED = 0.45  # Average score, counting misses in plain view as 0, needed to call the blind spot occupied.
@@ -340,7 +343,12 @@ class Track:
   def heading(self, ego_speed: float) -> str:
     """The car's own motion: with our traffic, against it, or parked."""
     speed = self.state[1] + ego_speed
-    return "along" if speed > 2 else "oncoming" if speed < -2 else "still"
+    return "along" if speed > MOVING else "oncoming" if speed < -MOVING else "still"
+
+  def in_traffic(self, ego_speed: float) -> bool:
+    """Worth a warning: not a parked car we drive past, nor one coming the other way."""
+    heading = self.heading(ego_speed)
+    return heading == "along" or (heading == "still" and ego_speed < SLOW)
 
 
 class SideTracker:
@@ -382,11 +390,19 @@ class SideTracker:
     dt, change = (0.0, 0.0) if self.now is None else (now - self.now, ego_speed - self.ego_speed)
     self.now, self.ego_speed = now, ego_speed
     Batch([guess for track in self.tracks for guess in track.guesses]).predict(dt, change)
-    for view in self.views:
-      found = [d for d in detections.get(view.camera, []) if d.score >= KEEP_SCORE and d.outer > view.inner and d.inner < view.outer]
-      if not found:
-        continue
-      pairs = self._pairs(view, found)
+    seen = {view: [d for d in detections.get(view.camera, []) if d.score >= KEEP_SCORE and d.outer > view.inner and d.inner < view.outer]
+            for view in reversed(self.views)}  # The cabin camera first: it sees the blind spot best.
+    # Before any camera moves a track: how well each one's boxes fit it.
+    first = {view: self._pairs(view, found) for view, found in seen.items() if found}
+    fits = {view: {i: cost for cost, i, _ in reversed(pairs)} for view, pairs in first.items()}
+    for number, (view, pairs) in enumerate(first.items()):
+      found = seen[view]
+      if number:
+        pairs = self._pairs(view, found)
+      # A poor match must not pull a car away from where another camera plainly sees it.
+      pairs = [(cost, i, j) for cost, i, j in pairs
+               if not any(fit.get(i, np.inf) < cost - (SURPRISE if self.tracks[i].confirmed else SURPRISE_NEW)
+                          for other, fit in fits.items() if other != view)]
       used_tracks, used, newcomers = {}, set(), {}
       for cost, i, j in pairs:
         if cost < GATE and i not in used_tracks and j not in used:
