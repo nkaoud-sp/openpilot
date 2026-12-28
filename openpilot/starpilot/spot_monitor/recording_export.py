@@ -2,7 +2,8 @@
 
 A raw recording is about 225 MB a minute. The export keeps the four side windows the tracker needs, the car's motion, and
 what V-ASM and the car's own blind-spot sensors said. It leaves out location, sound, VIN and the rest of the cabin; the
-cabin windows can still show part of the people in the front seats. Originals stay in the log folder.
+cabin windows can still show part of the people in the front seats. Once a minute is safely in its zip, its original
+is deleted, unless something could not be copied or the driver bookmarked it.
 """
 
 from collections import Counter, defaultdict
@@ -27,6 +28,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.spot_monitor.recording import PROGRESS_KEY, exports_root, is_recorded
 from openpilot.starpilot.spot_monitor.side_lanes import POINTS
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS, windows_for
+from openpilot.system.loggerd.deleter import PRESERVE_ATTR_NAME
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 
 EXPORTED_ATTR = "user.vasm_exported_lanes"  # Renamed when lanes were added, so that older recordings are copied again.
@@ -170,6 +172,31 @@ def parts(segments: list[Path]) -> list[list[Path]]:
   return [groups[k] for k in sorted(groups)]
 
 
+def _on_disk(path: Path) -> None:
+  """A power cut from here on cannot lose it."""
+  fd = os.open(path, os.O_RDONLY)
+  try:
+    os.fsync(fd)
+  finally:
+    os.close(fd)
+
+
+def bookmarked(segment: Path) -> bool:
+  """A bookmark also covers the two minutes before it, as in deleter.py."""
+  route, _, number = segment.name.rpartition("--")
+  near = [segment.with_name(f"{route}--{int(number) + i}") for i in range(3)]
+  return any(path.is_dir() and getxattr(str(path), PRESERVE_ATTR_NAME) is not None for path in near)
+
+
+def delete_original(segment: Path) -> None:
+  """Only what our own Record switch made, and only after its zip was checked."""
+  try:
+    if is_recorded(segment) and not bookmarked(segment):
+      shutil.rmtree(segment)
+  except OSError:  # The zip is what counts; the deleter gets the rest when space runs low.
+    cloudlog.exception(f"V-ASM export: could not delete {segment.name}")
+
+
 def export_part(segments: list[Path], root: Path, on_segment: Callable[[], None] = lambda: None) -> Path:
   """Export these segments into one zip. Finished segments are kept, so starting the car only costs the one in progress."""
   work = root / WORK
@@ -187,7 +214,8 @@ def export_part(segments: list[Path], root: Path, on_segment: Callable[[], None]
   route = segments[0].name.rpartition("--")[0]
   first, last = (s.name.rpartition("--")[2] for s in (segments[0], segments[-1]))
   target = root / f"{route}--{first}-{last}.zip"
-  problems = [x for s in segments for x in json.loads((work / s.name / "problems.json").read_text())]
+  by_segment = {s: json.loads((work / s.name / "problems.json").read_text()) for s in segments}
+  problems = [x for found in by_segment.values() for x in found]
   partial = target.with_suffix(".partial")
   with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as archive:
     archive.writestr("recording.json", json.dumps({"version": 1, "route": route, "segments": [s.name for s in segments],
@@ -196,10 +224,17 @@ def export_part(segments: list[Path], root: Path, on_segment: Callable[[], None]
       for file in sorted((work / segment.name).iterdir()):
         if file.name != "problems.json":
           archive.write(file, f"{segment.name.rpartition('--')[2]}/{file.name}")
+  _on_disk(partial)
+  with zipfile.ZipFile(partial) as archive:
+    if (damaged := archive.testzip()) is not None:
+      raise OSError(f"{damaged} is damaged in {partial.name}")
   partial.replace(target)
+  _on_disk(root)
   for segment in segments:
     if segment.is_dir():
       setxattr(str(segment), EXPORTED_ATTR, b"1")
+      if not by_segment[segment]:
+        delete_original(segment)
     shutil.rmtree(work / segment.name, ignore_errors=True)
   return target
 

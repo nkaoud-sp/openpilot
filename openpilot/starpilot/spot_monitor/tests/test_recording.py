@@ -90,7 +90,7 @@ def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
   target = out / "00000001--abcdef0123--3-3.zip"
   assert export.recorded_segments(segment.parent) == {}  # Not exported twice.
   assert sorted(p.name for p in out.rglob("*")) == [export.WORK, target.name]
-  assert (segment / "dcamera.hevc").exists()
+  assert not segment.exists()  # Safely in the zip.
   with zipfile.ZipFile(target) as archive:
     assert set(archive.namelist()) == {"recording.json", "3/log.json.gz"} | {f"3/{c}_{s}.mp4" for c, s in WINDOWS}
     archive.extractall(tmp_path)
@@ -109,6 +109,32 @@ def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
     assert len(raw) == FRAMES * 640 * 512 * 3 // 2
     inside, outside = raw[100 * 640 + 100], raw[400 * 640 + 500]
     assert abs(inside - (0xd0 if side == "left" else 0x20)) < 12 and abs(outside - 0x20) < 12
+
+
+@pytest.mark.parametrize("reason", ["not ours", "problem", "bookmark", "bookmark after", "damaged zip"])
+def test_originals_are_kept_when_there_is_a_reason(tmp_path, monkeypatch, reason):
+  log, out = tmp_path / "log", tmp_path / "out"
+  ours, later = log / "r--1", log / "r--3"
+  for path in (ours, later):
+    path.mkdir(parents=True)
+    (path / "ecamera.hevc").write_bytes(b"video")
+  if reason != "not ours":
+    setxattr(str(ours), SEGMENT_ATTR, b"1")
+  if reason.startswith("bookmark"):
+    setxattr(str(later if "after" in reason else ours), "user.preserve", b"1")
+  if reason == "damaged zip":
+    monkeypatch.setattr(export.zipfile.ZipFile, "testzip", lambda self: "1/video")
+
+  def fake(segment, output):
+    output.mkdir(parents=True)
+    (output / "video").write_bytes(b"copy")
+    return ["log: broken"] if reason == "problem" else []
+
+  monkeypatch.setattr(export, "export_segment", fake)
+  (out / export.WORK).mkdir(parents=True)
+  export.export_all(log, out, Counter())
+  assert (ours / "ecamera.hevc").exists() and (later / "ecamera.hevc").exists()
+  assert len(list(out.glob("*.zip"))) == (reason not in ("not ours", "damaged zip"))
 
 
 def test_damaged_segment_still_exports_the_rest(segment, tmp_path):

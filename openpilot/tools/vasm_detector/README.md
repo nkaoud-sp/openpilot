@@ -8,7 +8,8 @@ tracking a car from one camera to the other. Offline tooling only; "Live on the 
 Settings > Tweaks > "Record for V-ASM" records all three cameras, parked or driving. While parked afterwards, the device
 makes one zip per five minutes in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
 side windows, speed, steering, blinkers, the driving model's lane lines, the camera calibration, the car's own blind-spot sensors
-and V-ASM's output. With Settings > Developer >
+and V-ASM's output. Once a minute is safely in its zip, its original is deleted, unless something could not be copied or it was bookmarked.
+With Settings > Developer >
 "copyparty Service" on, download it from `http://DEVICE_IP:8080/vasm`. Recordings can show people and plates: do not commit them.
 
 ## Tracking
