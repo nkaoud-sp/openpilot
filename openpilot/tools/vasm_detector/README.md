@@ -137,9 +137,30 @@ Two weak spots of the tracker showed up on the way, and are fixed with a test ea
 - A track of something far off could take over a car coming out from behind the pillar and keep it far away. A box that fits its track badly
   is now also read as a nearer car, whose size is learned anew. Alerts start about 0.3 s earlier; they last 35 to 55 s longer in all over the drive.
 
+### Detector v4, for the night
+
+The first night drive with the live tracker (48 minutes, city to 120 km/h) showed two weak spots of `v3`: fast cars smeared to a streak of
+light, and boxes around a blurred, empty cabin window. `v4` goes on training from `v3` (`--epochs 5 --rate 1.5e-4`) with 1,033 windows of that
+drive, labelled by eye: 563 with vehicles, 470 that `v3` got wrong. To test on windows not trained on, two trial versions each left out every
+other five minutes and were judged on those. "Overtakers" are cars that passed us in the next lane, with a BSM warning:
+
+| Night | `v3` | trial `v4` |
+|---|---|---|
+| Overtakers without a warning (86) | 3 | 1 |
+| BSM warnings with no alert (113), mostly cars still behind us | 6 | 7 |
+| Alerts without BSM while moving, left / right | 228 / 689 s | 158 / 496 s |
+
+- Of 75 alerts that went away and were looked at, two showed a vehicle beside us for more than a second: both trucks in the second lane, now
+  measured as such.
+- `v4` itself, on two day drives (50 minutes) not trained on: 0 of 42 overtakers without a warning, as before; BSM warnings with no alert 3 of 94
+  instead of 4. Alerts without BSM: 835 s instead of 810 s, so by day there is no gain.
+- Overtakers are counted from the tracker's own record of the live drive, so a car it never saw is not among them.
+- Its 8-bit weights change scores by 0.034 on average, 0.103 at worst, and it finds all 412 boxes over 0.35 of 72 looks, with none extra. The
+  calibration list has 30 more batches, from the night drive.
+
 YOLOX-l cannot label these recordings for retraining: on most close trucks it boxes our own cabin instead.
 
-Not yet tried: night, rain, motorcycles, another car.
+Not yet tried: rain, motorcycles, another car.
 
 Known limits: a hand over the cabin camera can look like a car beside us, a car in the second lane can count as the next
 lane for a moment when it first appears, and a car further back than about 5 m is hidden by the rear pillar.
@@ -152,7 +173,7 @@ one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the wi
 
 ## Live on the DSP
 
-Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v3` and the tracker instead of V-ASM's own models from the
+Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v4` and the tracker instead of V-ASM's own models from the
 next drive. It never controls the car. Each car in the next lane has a bar at that edge of the screen: at the top 30 m or more
 ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
