@@ -1,0 +1,46 @@
+import pytest
+
+from openpilot.starpilot.spot_monitor.runtime import TrackedCar
+from openpilot.starpilot.spot_monitor.side_bars import SideBars, in_our_lane
+
+
+def car(number, ahead, aside, warning=False):
+  return TrackedCar(number, True, ahead, aside, warning)
+
+
+@pytest.mark.parametrize(("ahead", "aside", "warning", "line", "ours"), [
+  (15, 0.8, False, None, True), (15, 2.0, False, None, False),
+  (15, 1.5, False, 1.9, True), (15, 1.7, False, 1.9, False),
+  (20, 2.5, False, 4.0, True),  # A bend: our own lane is further to this side up there.
+  (0, 0.8, False, 1.8, False), (15, 0.8, True, 1.8, False)])  # Beside us, or warning: always shown.
+def test_cars_straight_ahead_are_in_our_own_lane(ahead, aside, warning, line, ours):
+  assert in_our_lane(car(1, ahead, aside, warning), line) == ours
+
+
+def looks(*frames):
+  bars = SideBars()
+  return [bars.update(i * 0.15, list(cars)) for i, cars in enumerate(frames)]
+
+
+def test_a_second_track_that_starts_on_a_car_never_gets_a_bar():
+  out = looks([car(4, 0.0, 2.5)], *[[car(9, 1.0, 3.0), car(4, 0.0, 2.5)]] * 6)
+  assert all([c.id for c in bars] == [4] for bars in out)
+
+
+def test_two_bars_that_stay_together_become_one():
+  out = looks([car(4, 0.0, 2.5), car(9, 12.0, 2.5)], *[[car(4, 0.0, 2.5), car(9, 1.0, 3.0)]] * 6)
+  assert len(out[1]) == 2 and [c.id for c in out[-1]] == [4]
+
+
+def test_the_shared_bar_warns_if_either_track_does():
+  bar, = looks(*[[car(4, 2.0, 2.5), car(9, 0.0, 3.0, True)]] * 6)[-1]
+  assert bar.id == 4 and bar.warning and bar.ahead == 0.0
+
+
+@pytest.mark.parametrize("other", [car(9, 6.5, 2.5), car(9, 0.0, 6.0)])  # The next in the queue; side by side in two lanes.
+def test_two_real_cars_keep_two_bars(other):
+  assert all(len(bars) == 2 for bars in looks(*[[car(4, 0.0, 2.5), other]] * 10))
+
+
+def test_a_car_passing_another_track_does_not_lose_its_bar():
+  assert all(len(bars) == 2 for bars in looks(*[[car(4, 0.0, 2.5), car(9, 20 - 4.0 * i, 2.5)] for i in range(10)]))

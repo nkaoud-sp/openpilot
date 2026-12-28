@@ -242,3 +242,16 @@ Read these with care:
   - A weak box of the queue ahead in the wide camera could pull a track away from a car the cabin camera plainly saw. Both cameras are now compared
     before either moves a track.
 - Still open: rows of parked cars behind the kerb on the right, passed at 40 to 90 km/h, are often followed as if they were one car driving along.
+
+### One bar for each car
+
+`starpilot/spot_monitor/side_bars.py` decides which followed cars get a bar on the screen. It does not touch warnings. On the first two
+drives with the live tracker (50 minutes), of the 24228 looks at one side with a bar:
+
+| | before | after |
+|---|---|---|
+| Two bars less than 4.5 m apart, where two cars do not fit | 8675 | 3023 |
+| Two bars overlapping on the screen (8.5 m) | 10584 | 7104 |
+| A bar warning | 15344 | 15344 |
+
+Most of the overlaps left are bars 4.5 to 8.5 m apart: cars in a queue stand closer together than a bar is tall.

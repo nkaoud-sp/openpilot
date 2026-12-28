@@ -23,9 +23,13 @@ class Road:
   """One side, sideways from the cameras at each of DISTANCES."""
   limit: tuple[float, ...] | None = None  # A car whose near side is within this is in the lane beside ours.
   closed: tuple[bool, ...] = (False,) * len(DISTANCES)  # No room for a car. The first one stands for the blind spot too.
+  own: tuple[float, ...] | None = None  # Our own lane's line.
 
   def limit_at(self, ahead: float) -> float | None:
     return None if self.limit is None else float(np.interp(ahead, DISTANCES, self.limit))
+
+  def own_at(self, ahead: float) -> float | None:
+    return None if self.own is None else float(np.interp(ahead, DISTANCES, self.own))
 
   def closed_at(self, ahead: float) -> bool:
     """Further ahead, the edge must leave no room on both sides of the car, so that a road opening up there counts as open."""
@@ -51,10 +55,11 @@ class RoadReader:
   def update(self, dt: float, speed: float, lines, probabilities, edges, deviations) -> Road:
     """`lines` and `edges` at DISTANCES, left to right, positive to the right as the driving model has them."""
     limit = None
+    own = tuple(self.sign * y for y in lines[self.own]) if probabilities[self.own] > SURE else None
     if probabilities[self.outer] > SURE:
       limit = tuple(self.sign * y - NEAR_SIDE for y in lines[self.outer])
     elif probabilities[self.own] > SURE:
       limit = tuple(self.sign * y + LANE_WIDTH - NEAR_SIDE for y in lines[self.own])
     beside = [deviations[self.edge] < SURE_EDGE and self.sign * y < NO_ROOM for y in edges[self.edge]]
     self.closed_for = self.closed_for + max(speed, 0.0) * dt if beside[0] and beside[1] else 0.0
-    return Road(limit, (self.closed_for >= BEHIND, *beside[1:]))
+    return Road(limit, (self.closed_for >= BEHIND, *beside[1:]), own)

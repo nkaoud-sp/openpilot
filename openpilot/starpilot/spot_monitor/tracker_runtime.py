@@ -24,6 +24,7 @@ from openpilot.starpilot.spot_monitor.runtime import (FRAME_RETRY_SECONDS, HEALT
                                                       START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation, TrackedCar,
                                                       SpotMonitorPublisher, busy_percent, cabin_client_factory,
                                                       front_client_factory, receive_cabin)
+from openpilot.starpilot.spot_monitor.side_bars import SideBars, in_our_lane
 from openpilot.starpilot.spot_monitor.side_lanes import POINTS, UNKNOWN, Road, RoadReader
 from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, VIEWS, SideTracker, from_box
 from openpilot.starpilot.spot_monitor.tracker_inference import MODEL_SHA256, TrackerInference, crop_window
@@ -58,6 +59,7 @@ class TrackerRuntime:
     self.clients: dict[str, Any] = {}
     self.looks: dict[str, tuple[int, int, dict]] = {}  # Camera -> end of frame, frame id, window crops.
     self.trackers = {side: SideTracker(views) for side, views in VIEWS.items()}
+    self.bars = {side: SideBars() for side in VIEWS}
     self.road_readers = {side: RoadReader(side) for side in VIEWS}
     self.roads, self.lanes_eof_ns = dict.fromkeys(VIEWS, UNKNOWN), 0
     self.clock_offset_ns: int | None = None
@@ -191,9 +193,11 @@ class TrackerRuntime:
         beside = [track.trust for track in tracks if track.blind_spot and track.in_traffic(speed)]
         warnings.append(bool(beside))
         moving = [track for track in tracks if track.trusted and track.in_traffic(speed)]
-        near = [track for track in moving if track.lane == "next"]
-        lanes.append(f"{side[0].upper()} {len(near)} next {len(moving) - len(near)} further")
-        cars += [TrackedCar(track.id, side == "left", float(track.state[0]), float(track.state[2]), track.blind_spot) for track in near]
+        near = [TrackedCar(track.id, side == "left", float(track.state[0]), float(track.state[2]), track.blind_spot)
+                for track in moving if track.lane == "next"]
+        shown = self.bars[side].update(eof_ns / 1e9, [car for car in near if not in_our_lane(car, roads[side].own_at(car.ahead))])
+        lanes.append(f"{side[0].upper()} {len(shown)} next {len(moving) - len(near)} further")
+        cars += shown
         confidence.append(min(max(beside, default=0.0), 1.0))
       after = self.pair_clock()
       if after is None or abs(after[1] - after[0] - offset_ns) > RESUME_SKEW_NS:
