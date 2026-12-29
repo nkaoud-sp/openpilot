@@ -79,7 +79,15 @@ def paste_sign(rng: random.Random, picture: np.ndarray, sign: np.ndarray, height
   paint = cv2.warpAffine(paint, matrix, picture.shape[1::-1], flags=cv2.INTER_LINEAR)
   cover = paint[..., 3:] / 255
   tint = np.array([rng.uniform(0.8, 1.1) for _ in range(3)])
-  color = paint[..., 2::-1] * rng.uniform(0.35, 1.05) * tint + rng.uniform(0, 45) * cover
+  light, lifted = rng.uniform(0.35, 1.05), rng.uniform(0, 45)
+  color = paint[..., 2::-1] * light * tint + lifted * cover
+  if rng.random() < 0.6:  # The light behind it, haze, glare at night or worn paint: the number is only a little darker than the sign.
+    kept = [rng.uniform(0.2, 1.0)] * 2 if rng.random() < 0.7 else [rng.uniform(0.15, 1.0) for _ in range(2)]  # Or fading to one side.
+    kept = np.interp(np.arange(picture.shape[1]), [x - height / 2, x + height / 2], kept)[None, :, None]
+    color = color * kept + cover * (1 - kept) * (235 * light * tint + lifted) * rng.uniform(0.6, 1.0)
+  if height > 18 and rng.random() < 0.25:  # Out of focus.
+    blur = rng.uniform(0.02, 0.06) * height
+    color, cover = cv2.GaussianBlur(color, (0, 0), blur), cv2.GaussianBlur(cover, (0, 0), blur)[..., None]
   if rng.random() < 0.3:  # Motion.
     length, sideways = rng.randint(2, 4), rng.random() < 0.6
     kernel = (length, 1) if sideways else (1, length)

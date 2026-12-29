@@ -5,7 +5,8 @@
   python -m openpilot.tools.sign_reader.train --export finder.pt reader.pt signs.bin
 
 ROADS: uint8 BGR pictures of the road, count x 360 x 640 x 3, the upper part of V-ASM recordings' wide camera windows.
-LOOKALIKES: count x 144 x 160 x 3, around things without a speed sign that an earlier network took for one.
+LOOKALIKES: count x 144 x 160 x 3, around things without a speed sign that an earlier network took for one. Look at every one of them:
+  a real sign in here, most likely a dark or blurred one, teaches the networks to turn such signs down.
 Neither is in the repository: recordings show people and places.
 """
 
@@ -126,10 +127,12 @@ def search_loss(out: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
   return score + ((out[:, 1] - target[:, 1]).abs() * counted).sum() / max(counted.sum(), 1)
 
 
-def train(kind: str, roads: Path, lookalikes: Path, out: Path, steps: int) -> None:
+def train(kind: str, roads: Path, lookalikes: Path, out: Path, steps: int, start: Path | None = None) -> None:
   model = reader() if kind == "reader" else finder()
   if kind == "finder":
     model[-1].bias.data[0] = -4  # Signs are rare.
+  if start is not None:
+    model.load_state_dict(torch.load(start, weights_only=True))
   optimizer = torch.optim.AdamW(model.parameters(), 3e-3, weight_decay=1e-3)
   schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 5e-3, total_steps=steps + 1)
   mean = 0.0
@@ -182,6 +185,7 @@ def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--export", nargs=3, type=Path, metavar=("FINDER", "READER", "OUT"))
   parser.add_argument("--steps", type=int, default=STEPS)
+  parser.add_argument("--start", type=Path, help="go on from this network")
   parser.add_argument("roads", nargs="?", type=Path)
   parser.add_argument("lookalikes", nargs="?", type=Path)
   parser.add_argument("kind", nargs="?", choices=("finder", "reader"))
@@ -192,7 +196,7 @@ def main() -> None:
   elif args.out is None:
     parser.error("the pictures, the network's kind and an output file are needed")
   else:
-    train(args.kind, args.roads, args.lookalikes, args.out, args.steps)
+    train(args.kind, args.roads, args.lookalikes, args.out, args.steps, args.start)
 
 
 if __name__ == "__main__":
