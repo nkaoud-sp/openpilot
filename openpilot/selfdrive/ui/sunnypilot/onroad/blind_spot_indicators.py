@@ -28,10 +28,11 @@ def _load_icon(*, flip: bool) -> rl.Texture | None:
 
 
 class BlindSpotIndicators:
-  def __init__(self):
+  def __init__(self, *, car_icon: bool = True):
+    """`car_icon`: draw the car's own BSM here. Off where TurnSignalController already shows it beside the speed."""
     # The icon may be missing or an unpulled LFS pointer. Then the amber car icon is skipped; the red edge bars still work.
-    self._txt_blind_spot_left = _load_icon(flip=False)
-    self._txt_blind_spot_right = _load_icon(flip=True)
+    self._txt_blind_spot_left = _load_icon(flip=False) if car_icon else None
+    self._txt_blind_spot_right = _load_icon(flip=True) if car_icon else None
 
     self._car_left_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)
     self._car_right_filter = FirstOrderFilter(0, 0.15, 1 / gui_app.target_fps)

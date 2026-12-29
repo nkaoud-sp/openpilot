@@ -59,7 +59,7 @@ class HudRendererSP(HudRenderer):
       return
 
     if self.blind_spot_indicators is None:
-      self.blind_spot_indicators = BlindSpotIndicators()
+      self.blind_spot_indicators = BlindSpotIndicators(car_icon=False)
 
     if ui_state.CP_SP is not None:
       self.pcm_cruise_speed = ui_state.CP_SP.pcmCruiseSpeed
