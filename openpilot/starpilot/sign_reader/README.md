@@ -14,6 +14,8 @@ Six to seven times a second, `runtime.py` takes the newest wide picture and
 3. reads the number on each find with a second one, which can also answer "not a speed limit";
 4. shows a number once the same sign was read the same way more than once, with little disagreement (`limit.py`).
 
+Once something may be a sign, the looks come ten times a second while it is in view.
+
 A limit is forgotten after 3 km without another sign, or after a turn into another road.
 
 Both networks run on the little processor cores at the lowest priority (`small_net.cc`), so the car tracker and openpilot always go

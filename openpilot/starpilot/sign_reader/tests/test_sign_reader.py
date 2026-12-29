@@ -112,8 +112,8 @@ def test_a_number_read_twice_is_the_limit_until_another_is():
 def test_one_reading_or_doubtful_or_changing_ones_do_not_count():
   assert set(read([seen(110)], [], [])[0]) == {0}
   assert set(read(*[[seen(110, sure=0.25)]] * 8)[0]) == {0}
-  assert set(read(*[[seen(110, sure=0.65)]] * 8)[0]) == {0}
-  assert read(*[[seen(110, sure=sure)] for sure in (0.35, 0.35, 0.8)])[0] == [0, 0, 110]
+  assert set(read(*[[seen(110, sure=0.75)]] * 8)[0]) == {0}
+  assert read(*[[seen(110, sure=sure)] for sure in (0.4, 0.4, 0.85)])[0] == [0, 0, 110]
   assert set(read([seen(30)], [seen(80)], [seen(50)], [seen(90)])[0]) == {0}
 
 
@@ -166,20 +166,28 @@ def reader(speed=20.0, look_seconds=0.0, networks=None):
   return made, time, sent
 
 
-def test_the_loop_reads_and_publishes_on_time():
-  made, time, sent = reader()
-  for _ in range(100):
+def run(networks, seconds, look_seconds=0.0):
+  made, time, sent = reader(look_seconds=look_seconds, networks=networks)
+  while time[0] < 100 + seconds:
     made.tick()
     time[0] += 0.02
-  assert 11 <= len(sent) <= 14 and [state[1] for state in sent[:3]] == [0, 80, 80]
+  return sent, np.diff([state[0] for state in sent])
+
+
+def test_the_loop_looks_more_often_while_something_may_be_a_sign():
+  sent, apart = run(lambda _: [], 3)
+  assert 0.15 <= apart.min() and apart.max() < 0.19
+  sent, apart = run(lambda _: [seen(80)], 3)
+  assert 0.1 <= apart.min() and apart.max() < 0.13 and [state[1] for state in sent[:3]] == [0, 80, 80]
+  assert run(lambda _: [seen(80, sure=0.02)], 3)[1].min() >= 0.15  # Turned down by the reader.
+  apart = run(lambda look: [seen(80)] if look == 5 else [], 3)[1]
+  assert apart[4] > 0.14 and apart[5:9].max() < 0.13 and apart[13:].min() > 0.14
 
 
 def test_slow_looks_come_further_apart():
-  made, time, sent = reader(look_seconds=0.2)
-  for _ in range(500):
-    made.tick()
-    time[0] += 0.02
-  assert np.diff([state[0] for state in sent]).min() >= 0.79
+  assert run(lambda _: [], 10, look_seconds=0.2)[1].min() >= 0.79
+  apart = run(lambda _: [seen(80)], 10, look_seconds=0.2)[1]
+  assert 0.39 <= apart.min() and apart.max() < 0.45
 
 
 def test_nothing_is_searched_while_standing_and_a_failure_starts_over():
@@ -195,7 +203,7 @@ def test_nothing_is_searched_while_standing_and_a_failure_starts_over():
   assert made.limit.limit == 80
   made.failed()
   made.tick()
-  assert made.limit.limit == 0 and len(sent) == 3
+  assert made.limit.limit == 0 and sent[-1][1] == 80
 
 
 def ring(x, y, middle, width, height, stroke):

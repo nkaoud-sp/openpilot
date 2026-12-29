@@ -19,8 +19,12 @@ from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
 KEY = "ReadSpeedSigns"
 INTERVAL_SECONDS = 0.15  # A sign can be read for about half a second.
+CLOSER_SECONDS = 0.1  # Between looks once something may be a sign, for as long as it stays in view.
+MAYBE = 0.1  # How sure of a number a reading must be for that.
+STAY_SECONDS = 0.6
 STANDING = 1.0  # m/s. Nothing new to read while we stand.
 MOST_BUSY = 0.25  # Share of the time spent looking. On a slower day the looks come further apart.
+MOST_BUSY_CLOSER = 0.5  # The same while something may be a sign.
 FAILURE_SECONDS = 5.0
 
 
@@ -31,6 +35,7 @@ class SignReader:
     self.networks = self.client = None
     self.limit = SpeedLimit()
     self.next_look = 0.0
+    self.closer_until = 0.0
     self.last_frame = -1
 
   def tick(self) -> None:
@@ -58,12 +63,16 @@ class SignReader:
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
     limit = self.limit.update(now, sightings, speed, yaw_rate)
     seconds = self.clock() - now
-    self.next_look = now + max(INTERVAL_SECONDS, seconds / MOST_BUSY)
+    if any(seen.sure >= MAYBE for seen in sightings):
+      self.closer_until = now + STAY_SECONDS
+    interval, busy = (CLOSER_SECONDS, MOST_BUSY_CLOSER) if now < self.closer_until else (INTERVAL_SECONDS, MOST_BUSY)
+    self.next_look = now + max(interval, seconds / busy)
     self.publish(limit, self.limit.meters, seconds, sightings)
 
   def failed(self) -> None:
     self.client = None
     self.limit = SpeedLimit()
+    self.closer_until = 0.0
     self.next_look = self.clock() + FAILURE_SECONDS
 
 
