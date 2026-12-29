@@ -275,4 +275,5 @@ drives with the live tracker (50 minutes), of the 24228 looks at one side with a
 | Two bars overlapping on the screen (8.5 m) | 10584 | 7104 |
 | A bar warning | 15344 | 15344 |
 
-Most of the overlaps left are bars 4.5 to 8.5 m apart: cars in a queue stand closer together than a bar is tall.
+Most of the overlaps left were bars 4.5 to 8.5 m apart: cars in a queue stand closer together than a bar was tall. Bars are now 10% of the
+screen's height instead of 20%, 3.8 m of road. On three drives (98 minutes) bars then touch in 5598 of 40451 looks instead of 11962.

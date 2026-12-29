@@ -8,7 +8,7 @@ import raylib_nb as rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
 
-BAR_WIDTH, BAR_HEIGHT = 0.015, 0.2  # Of the screen.
+BAR_WIDTH, BAR_HEIGHT = 0.015, 0.1  # Of the screen. This height is 3.8 m of road; cars in a queue are 6 to 7 m apart.
 TOP_AHEAD, BOTTOM_AHEAD = 30.0, -4.0  # m from the cameras to the car's middle with the bar at the top and at the bottom.
 SHOWN_AHEAD = 40.0  # Cars further ahead have no bar.
 OUTLINE = 3

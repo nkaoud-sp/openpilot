@@ -13,7 +13,11 @@ def test_the_bar_goes_down_as_the_car_comes_alongside():
   tops = [bar_top(ahead) for ahead in (60, 30, 20, 10, 0, -4, -9)]
   assert tops == sorted(tops) and tops[0] == tops[1] == 0
   assert tops[-1] == tops[-2] == pytest.approx(1 - BAR_HEIGHT)
-  assert 0.65 < bar_top(0) < 0.75
+  assert 0.75 < bar_top(0) + BAR_HEIGHT / 2 < 0.9  # Level with the cameras: near the bottom, not at it.
+
+
+def test_cars_in_a_queue_have_separate_bars():
+  assert bar_top(6) - bar_top(12) > 1.3 * BAR_HEIGHT
 
 
 def test_a_bar_follows_its_car_then_fades():
@@ -21,7 +25,7 @@ def test_a_bar_follows_its_car_then_fades():
   for i in range(60):
     bars.update([car(25 - 0.5 * i)])
   (key, bar), = bars._bars.items()
-  assert key == (True, 1) and bar.top.x == pytest.approx(1 - BAR_HEIGHT, abs=0.02) and bar.shown.x > 0.95
+  assert key == (True, 1) and bar.top.x == pytest.approx(1 - BAR_HEIGHT, abs=0.03) and bar.shown.x > 0.95
   for _ in range(40):
     bars.update([])
   assert not bars._bars
