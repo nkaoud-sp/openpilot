@@ -53,6 +53,18 @@ def test_the_engine_does_the_sums(library):
     SmallNet(layers, weights[:-1], library)(picture)
 
 
+@pytest.mark.parametrize("stride", [1, 2])
+@pytest.mark.parametrize("n", [1, 3, 6, 8, 13])
+@pytest.mark.parametrize("columns", [1, 2, 6, 9])
+def test_the_blocks_leave_nothing_out(library, stride, n, columns):
+  """The fast loops take 8, 4 and 1 numbers and 4 and 1 places at a time."""
+  layers = np.array([(0, 3, n, 3, stride, 1), (1, n, n, 3, stride, 0), (0, n, n + 1, 1, stride, 0), (0, n + 1, 2, 3, 1, 0)], np.int32)
+  rng = np.random.default_rng(columns)
+  weights = rng.normal(0, 0.5, n + 27 * n + n + 9 * n + (n + 1) * (n + 1) + 2 + 18 * (n + 1)).astype(np.float32)
+  picture = rng.integers(0, 256, (5, columns, 3), np.uint8)
+  assert SmallNet(layers, weights, library)(picture) == pytest.approx(slow_net(layers, weights, picture), abs=1e-3)
+
+
 def test_the_device_library_is_for_the_device_and_has_the_functions():
   raw = network.LIBRARY.read_bytes()
   assert raw[:5] == b"\x7fELF\x02" and int.from_bytes(raw[18:20], "little") == 183  # 64-bit ARM.
@@ -140,13 +152,15 @@ def test_a_limit_is_forgotten_far_away_and_after_a_turn():
 
 
 class Messages(dict):
-  valid = {"carState": True}
+  def __init__(self, **messages):
+    super().__init__(messages)
+    self.valid = dict.fromkeys(messages, True)
 
   def update(self, _):
     pass
 
 
-def reader(speed=20.0, look_seconds=0.0, networks=None):
+def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0):
   time = [100.0]
   y = np.zeros((1208, 1928), np.uint8)
   client = SimpleNamespace(width=1928, height=1208, stride=1928, uv_offset=1928 * 1208, frame_id=0, timestamp_eof=1, is_connected=lambda: True)
@@ -160,7 +174,8 @@ def reader(speed=20.0, look_seconds=0.0, networks=None):
   def look(_picture):
     time[0] += look_seconds
     return networks(len(sent)) if networks else [seen(80)]
-  messages = Messages(carState=SimpleNamespace(vEgo=speed, yawRate=0.0))
+  messages = Messages(carState=SimpleNamespace(vEgo=speed),
+                      deviceMotion=SimpleNamespace(angularVelocityDevice=SimpleNamespace(z=yaw_rate, valid=True)))
   made = SignReader(messages, lambda: client, lambda *state: sent.append((time[0], *state)), networks_factory=lambda: look,
                     prepare=lambda strip: np.zeros((*STRIP_SIZE[::-1], 3), np.uint8), clock=lambda: time[0])
   return made, time, sent
@@ -185,9 +200,21 @@ def test_the_loop_looks_more_often_while_something_may_be_a_sign():
 
 
 def test_slow_looks_come_further_apart():
-  assert run(lambda _: [], 10, look_seconds=0.2)[1].min() >= 0.79
+  assert run(lambda _: [], 10, look_seconds=0.2)[1].min() >= 0.49
   apart = run(lambda _: [seen(80)], 10, look_seconds=0.2)[1]
-  assert 0.39 <= apart.min() and apart.max() < 0.45
+  assert 0.33 <= apart.min() and apart.max() < 0.39
+
+
+def test_a_turn_felt_by_the_device_forgets_the_limit():
+  def limits(valid):
+    made, time, sent = reader(networks=lambda look: [seen(80)] if look < 6 else [], yaw_rate=-0.4)
+    made.messages.valid["deviceMotion"] = valid
+    for _ in range(300):
+      made.tick()
+      time[0] += 0.02
+    return [state[1] for state in sent]
+  assert 80 in limits(True) and limits(True)[-1] == 0
+  assert limits(False)[-1] == 80
 
 
 def test_nothing_is_searched_while_standing_and_a_failure_starts_over():

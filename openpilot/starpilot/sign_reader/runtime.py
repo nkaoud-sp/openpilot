@@ -23,8 +23,8 @@ CLOSER_SECONDS = 0.1  # Between looks once something may be a sign, for as long 
 MAYBE = 0.1  # How sure of a number a reading must be for that.
 STAY_SECONDS = 0.6
 STANDING = 1.0  # m/s. Nothing new to read while we stand.
-MOST_BUSY = 0.25  # Share of the time spent looking. On a slower day the looks come further apart.
-MOST_BUSY_CLOSER = 0.5  # The same while something may be a sign.
+MOST_BUSY = 0.4  # Share of the time spent looking. On a slower day the looks come further apart.
+MOST_BUSY_CLOSER = 0.6  # The same while something may be a sign.
 FAILURE_SECONDS = 5.0
 
 
@@ -47,7 +47,10 @@ class SignReader:
     if not self.messages.valid["carState"]:
       self.next_look = now + INTERVAL_SECONDS
       return
-    speed, yaw_rate, sightings = float(car.vEgo), float(car.yawRate), []
+    speed, sightings = float(car.vEgo), []
+    # Our own motion sensor: most cars do not report how fast they turn. Upside down or not, only the size of the turn counts.
+    turning = self.messages["deviceMotion"].angularVelocityDevice
+    yaw_rate = float(turning.z) if self.messages.valid["deviceMotion"] and turning.valid else 0.0
     if speed > STANDING:
       if self.networks is None:
         self.networks = self.networks_factory()
@@ -96,7 +99,7 @@ def main() -> None:
       wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
     publisher.send("speedSignState", message)
 
-  reader = SignReader(messaging.SubMaster(["carState"]), lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish)
+  reader = SignReader(messaging.SubMaster(["carState", "deviceMotion"]), lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish)
   while not stop.is_set():
     try:
       reader.tick()

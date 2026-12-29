@@ -7,21 +7,22 @@ Turn it on in Settings, Tweaks, "Read Speed Signs (Test)". It is off by default.
 
 ## How it works
 
-Six to seven times a second, `runtime.py` takes the newest wide picture and
+Up to six or seven times a second, `runtime.py` takes the newest wide picture and
 
 1. cuts out a strip straight ahead and shrinks it to 640 x 144 (`network.prepare_strip`). At night it is brightened first;
 2. searches the strip for signs with a small network;
 3. reads the number on each find with a second one, which can also answer "not a speed limit";
 4. shows a number once the same sign was read the same way more than once, with little disagreement (`limit.py`).
 
-Once something may be a sign, the looks come ten times a second while it is in view.
+Once something may be a sign, the looks come up to ten times a second while it is in view.
 
-A limit is forgotten after 3 km without another sign, or after a turn into another road.
+A limit is forgotten after 3 km without another sign, or after a turn into another road (felt by the device's own motion sensor).
 
 Both networks run on the little processor cores at the lowest priority (`small_net.cc`), so the car tracker and openpilot always go
 first. Neither the DSP nor the GPU is used. When looks take long, they come further apart instead of using more of the processor.
 
-`python -m openpilot.starpilot.sign_reader.bench` times one look on the device.
+`python -m openpilot.starpilot.sign_reader.bench` times one look on the device. While driving with the tracker, a look took 162 ms on a C3X before the
+loops of `small_net.cc` were rewritten; the recordings tell how long each look takes now.
 
 ## What it does not know
 
