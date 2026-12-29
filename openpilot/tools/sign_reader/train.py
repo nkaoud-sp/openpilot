@@ -24,6 +24,7 @@ from openpilot.starpilot.sign_reader.network import CELL, LIMITS, READ_SIZE, SIZ
 from openpilot.tools.sign_reader.draw import draw_sign, finish, paste_sign
 
 WIDTH, HEIGHT = 160, 144  # Of a finder's training picture.
+OTHERS = ("symbol", "words", "words", "arrow", "blank", "blue", "red")  # Round signs that are no speed limit.
 STEPS, BATCH = 4500, {"finder": 32, "reader": 64}
 
 
@@ -85,8 +86,8 @@ class Pictures(Dataset):
     middle, chance = READ_SIZE / 2, rng.random()
     if lookalike or chance >= 0.95:
       return picture, 0
-    if chance >= 0.85:
-      return paste_sign(rng, picture, draw_sign(rng, rng.choice(["symbol", "symbol", "blue", "red"])), rng.uniform(0.55, 0.9) * READ_SIZE, middle, middle), 0
+    if chance >= 0.7:
+      return paste_sign(rng, picture, draw_sign(rng, rng.choice(OTHERS)), rng.uniform(0.55, 0.9) * READ_SIZE, middle, middle), 0
     number = rng.randint(1, len(LIMITS))
     sign, height = draw_sign(rng, "number", LIMITS[number - 1]), rng.uniform(0.55, 0.9) * READ_SIZE
     x, y = (middle + rng.uniform(-0.1, 0.1) * READ_SIZE for _ in range(2))
@@ -113,7 +114,7 @@ class Pictures(Dataset):
       size[near], counted[near] = np.log(height / SIZE_UNIT), 1
     if rng.random() < 0.3:
       x, y = rng.uniform(10, WIDTH - 10), rng.uniform(10, HEIGHT - 10)
-      picture = paste_sign(rng, picture, draw_sign(rng, rng.choice(["symbol", "blue", "red"])), rng.uniform(15, 40), x, y)
+      picture = paste_sign(rng, picture, draw_sign(rng, rng.choice(OTHERS)), rng.uniform(15, 40), x, y)
       clear = np.hypot(columns - x, rows - y) > 20
       score *= clear
       counted *= clear
