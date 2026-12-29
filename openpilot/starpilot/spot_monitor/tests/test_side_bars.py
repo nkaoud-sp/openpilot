@@ -52,3 +52,18 @@ def test_a_shared_bar_is_as_sure_as_its_surest_track():
   assert (bar.id, bar.warning, bar.ahead, bar.confidence) == (4, True, 1.0, 0.7)
   sure = TrackedCar(4, True, 0.0, 2.5, True, 0.9)
   assert looks([sure], [sure, second])[-1][0].confidence == 0.9
+
+
+def test_two_tracks_on_one_truck_share_its_bar():
+  truck = TrackedCar(4, True, 0.0, 2.5, False, 0.8, "truck")
+  part = TrackedCar(9, True, 5.0, 2.5, True, 0.6)
+  bar, = looks(*[[truck, part]] * 6)[-1]
+  assert (bar.id, bar.kind, bar.ahead, bar.warning) == (4, "truck", 0.0, True)
+  assert all(len(bars) == 2 for bars in looks(*[[truck, TrackedCar(9, True, 9.0, 2.5, False)]] * 10))  # A car behind it.
+
+
+def test_a_picture_changes_only_once_the_new_kind_lasts():
+  def kinds(*seen):
+    return [bar.kind for bar, in looks(*[[TrackedCar(4, True, 0.0, 2.5, False, 0.8, kind)] for kind in seen])]
+  assert set(kinds("car", "truck", "truck", "car", "truck", "truck", "car")) == {"car"}
+  assert kinds("car", *["truck"] * 9)[-1] == "truck" and kinds("car", *["truck"] * 9)[3] == "car"

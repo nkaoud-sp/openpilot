@@ -119,7 +119,7 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           name: {"left": _side(getattr(state, field).left), "right": _side(getattr(state, field).right)}
           for name, field in (("cabin", "observation"), ("wide", "wideObservation"), ("narrow", "roadObservation"))} | (
           {"cars": [{"id": car.id, "left": car.left, "ahead": round(car.ahead, 1), "aside": round(car.aside, 1), "warning": car.warning,
-                     "confidence": round(car.confidence, 2)}
+                     "confidence": round(car.confidence, 2), "kind": str(car.kind)}
                     for car in state.trackedCars]} if state.tracking else {}))
       elif kind == "extrinsicsCalibration":
         calibration = event.extrinsicsCalibration

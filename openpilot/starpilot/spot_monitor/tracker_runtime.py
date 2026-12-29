@@ -194,7 +194,7 @@ class TrackerRuntime:
         warnings.append(bool(beside))
         moving = [track for track in tracks if track.trusted and track.in_traffic(speed)]
         near = [TrackedCar(track.id, side == "left", float(track.state[0]), float(track.state[2]), track.blind_spot,
-                           min(float(track.trust), 1.0))
+                           min(float(track.trust), 1.0), track.kind)
                 for track in moving if track.lane == "next"]
         shown = self.bars[side].update(eof_ns / 1e9, [car for car in near if not in_our_lane(car, roads[side].own_at(car.ahead))])
         lanes.append(f"{side[0].upper()} {len(shown)} next {len(moving) - len(near)} further")

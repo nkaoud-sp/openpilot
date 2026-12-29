@@ -10,11 +10,11 @@ at that file's focal length and with the device straight ahead. So the wide came
 a few degrees are hidden between the two cameras: a car beside us is nearly always partly in view.
 
 A truck far away and a car nearby look equally large. Where the wheels meet the road tells them apart, so each vehicle is
-followed as a car, a van and a truck at once until one fits best. If any likely reading puts it in the next lane, it counts.
+followed as a car, a van, a truck and a motorcycle at once until one fits best. If any likely reading puts it in the next lane, it counts.
 
 The driving model's lane lines and road edges, when known, say where that lane ends and whether there is one (side_lanes.py).
 
-Coarse on purpose: there are three sizes, cars move as on a straight road, and lane changes are only slow drifts of `y`.
+Coarse on purpose: there are four sizes, cars move as on a straight road, and lane changes are only slow drifts of `y`.
 """
 
 from dataclasses import dataclass, field
@@ -29,6 +29,8 @@ from openpilot.starpilot.spot_monitor.side_windows import FRAME_SIZE, INPUT_SIZE
 CAR = (4.7, 1.8, 1.75)  # Length, width, height, m.
 VAN = (5.5, 2.0, 2.3)  # Also large SUVs.
 TRUCK = (10.0, 2.5, 3.3)
+MOTORCYCLE = (2.1, 0.8, 1.3)  # The detector's boxes on riders are 1.2 to 1.3 m tall: less than a rider.
+LENGTHS = {"car": CAR[0], "van": VAN[0], "truck": TRUCK[0], "motorcycle": MOTORCYCLE[0]}
 LENGTH, WIDTH, HEIGHT = CAR
 FOCAL = 567.0  # Pixels at FRAME_SIZE, from common/transformations/camera.py.
 
@@ -61,6 +63,13 @@ WHEELS_HIDDEN = 19.0  # Degrees below the axis: our own dashboard hides the road
 WHEELS_OUTER = 65.0  # Degrees of bearing: further out, the box's lower edge is mostly our own door.
 WHEELS_NEEDED = 3  # Boxes showing the wheels before anything is taken for a truck.
 LARGE_PENALTY = 1.0  # Log: without other evidence a vehicle is more likely a car.
+MOTORCYCLE_PENALTY = 2.0  # Log: and motorcycles are rarer still.
+NARROW, STILL_NARROW = 0.95, 1.3  # Width over height, ahead of us: about half of the motorcycles look narrower than 0.95, and
+# 2 to 5% of the cars. Coming closer, a motorcycle shows more of its side: one that looked narrow gets more room.
+NARROW_OUTER = 45.0  # Degrees of bearing: further out we see a motorcycle's side, as wide for its height as a car's back.
+TRUCK_TALL, VAN_TALL = 2.6, 1.95  # m. Boxes on cars come out at 1.5 to 2.1, on trucks and buses at 2.4 to 3.5.
+LOOKS_SHARE, LOOKS_NEEDED = 0.25, 3  # Of the latest box in the average, and boxes before it counts.
+WHEELS_TOO_FAR = 2.5  # Degrees below the horizon, some 23 m away: beyond, a height in m is mostly noise.
 PILLAR_MARGIN = 3.0  # Degrees: a box ending this close to a pillar is cut off by it.
 FIRST_GUESSES = (2.0, 3.0, 4.5, 6.5, 9.0, 13.0, 18.0)  # m sideways.
 FIRST_POSITIONS = np.arange(-3.0, 45.0, 1.0)  # m along the way the camera looks.
@@ -253,6 +262,11 @@ class Track:
   last_seen: float
   hits: int = 1
   wheels_seen: int = 0  # Boxes that showed where the car stands.
+  shape: float = 0.0  # Average width over height, of boxes ahead of us that nothing cut off.
+  shapes_seen: int = 0
+  narrow: bool = False
+  tall: float = 0.0  # m, average over the same boxes when they show the wheels.
+  talls_seen: int = 0
   cameras: dict[str, float] = field(default_factory=dict)  # Last time each camera saw it.
   confirmed: bool = False
   trust: float = 0.0  # Walls and shadows are seen weakly and on and off, cars clearly and steadily.
@@ -274,6 +288,17 @@ class Track:
     return self.guesses[0].state
 
   @property
+  def kind(self) -> str:
+    """For the picture on the screen only. By size alone many cars pass for a truck or a motorcycle for a while, so
+    one must also look the part ahead of us, on average. When in doubt it is a car."""
+    size = self.guesses[0].size
+    if size == MOTORCYCLE:
+      return "motorcycle" if self.narrow else "car"
+    if size == CAR or self.talls_seen < LOOKS_NEEDED:
+      return "car"
+    return "truck" if self.tall > TRUCK_TALL else "van" if self.tall > VAN_TALL else "car"
+
+  @property
   def covariance(self) -> np.ndarray:
     return self.guesses[0].covariance
 
@@ -285,6 +310,15 @@ class Track:
         if not guess.newcomer:
           guess.weight += self.sizes.get(guess.size, 0.0) + max(best.values()) - best[guess.size]
     self.wheels_seen += shows_wheels(detection)
+    if view.camera == "wide" and detection.outer < NARROW_OUTER and detection.inner > view.inner + 1:
+      shape = math.radians(detection.outer - detection.inner) / detection.height
+      self.shapes_seen += 1
+      self.shape += (shape - self.shape) * max(LOOKS_SHARE, 1 / self.shapes_seen)
+      self.narrow = self.shapes_seen >= LOOKS_NEEDED and self.shape < (STILL_NARROW if self.narrow else NARROW)
+      below = detection.wheels - CAMERA_PITCH * math.cos(math.radians(detection.inner))
+      if WHEELS_TOO_FAR < below and detection.wheels < WHEELS_HIDDEN:
+        self.talls_seen += 1
+        self.tall += (CAMERA_HEIGHT * detection.height / math.radians(below) - self.tall) * max(LOOKS_SHARE, 1 / self.talls_seen)
     # Without wheels a truck looks just like a car at half the distance: keep both, and take it for the nearer car.
     told_apart = self.wheels_seen >= WHEELS_NEEDED
     self.guesses.sort(key=lambda guess: (not told_apart and guess.size != CAR, -guess.weight))
@@ -373,7 +407,7 @@ class SideTracker:
 
   def _start(self, detection: Detection, view: View, now: float) -> Track:
     guesses = []
-    for size, penalty in ((CAR, 0.0), (VAN, LARGE_PENALTY), (TRUCK, LARGE_PENALTY)):
+    for size, penalty in ((CAR, 0.0), (VAN, LARGE_PENALTY), (TRUCK, LARGE_PENALTY), (MOTORCYCLE, MOTORCYCLE_PENALTY)):
       costs = first_costs(detection, view, size)
       for y, row in zip(FIRST_GUESSES, costs, strict=True):
         s = FIRST_POSITIONS[np.argmin(row)]

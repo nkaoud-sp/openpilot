@@ -3,7 +3,7 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from openpilot.starpilot.spot_monitor.side_tracker import (CAMERA_SIDES, CAR, TRUCK, VAN, CONFIRM_HITS, VIEWS, Detection,
+from openpilot.starpilot.spot_monitor.side_tracker import (CAMERA_SIDES, CAR, MOTORCYCLE, TRUCK, VAN, CONFIRM_HITS, VIEWS, Detection,
                                                            SideTracker, expected, expected_wheels, from_box)
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS
 
@@ -212,3 +212,23 @@ def test_standing_cars_count_only_while_we_are_slow_ourselves(own, other, counts
   track = tracker.tracks[0]
   track.guesses[0].state[1] = other - own
   assert track.in_traffic(own) == counts
+
+
+@pytest.mark.parametrize(("size", "kind"), [(CAR, "car"), (VAN, "van"), (TRUCK, "truck"), (MOTORCYCLE, "motorcycle")])
+def test_each_kind_is_told_by_its_looks_and_placed_right(size, kind):
+  tracker = SideTracker(LEFT)
+  kinds = []
+  for i in range(130):
+    state = np.array([28 - 0.25 * i, 0.0, 3.0])
+    seen = {}
+    for view in LEFT:
+      inner, outer, height = expected(state, view, size)
+      inner, outer = max(inner, view.inner), min(outer, view.outer)
+      if outer - inner > 4:
+        wheels = min(expected_wheels(state, size), 21.0) if view.camera == "wide" else np.nan
+        seen[view.camera] = [Detection(inner, outer, np.exp(height), 0.9, wheels)]
+    for track in tracker.step(i * 0.15, seen, 20.0):
+      if 0 < state[0] < 12:  # Close enough to see its wheels well; keeps its kind when only its side is in view.
+        kinds.append(track.kind)
+        assert abs(track.state[2] - 3.0) < 0.5
+  assert kinds and set(kinds) == {kind}

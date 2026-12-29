@@ -6,11 +6,14 @@ Display only. Warnings are decided before this, and a bar that stands for severa
 from dataclasses import replace
 
 from openpilot.starpilot.spot_monitor.runtime import TrackedCar
+from openpilot.starpilot.spot_monitor.side_tracker import LENGTHS
 
 CLEARLY_AHEAD = 5.0  # m from the cameras to the car's middle. Nearer than this, a car always keeps its bar.
 OWN_LANE = 1.2  # m sideways to the near side, when our own lane line is not known.
 INSIDE_LINE = 0.3  # m a car in our own lane is inside our line by; one in the next lane may be on it.
-SAME_AHEAD, STILL_SAME_AHEAD = 4.5, 6.0  # m between the middles. In a queue, real cars are 6 to 7 m apart.
+SAME_AHEAD = 0.95  # Middles closer than this share of the two lengths' average: no room for two vehicles there.
+STILL_SAME_AHEAD = 1.5  # m further apart than that, two tracks known to be the same car stay one.
+KIND_SECONDS = 1.0  # A car must look like another kind for this long before its picture changes.
 SAME_ASIDE, STILL_SAME_ASIDE = 2.0, 3.0  # m. Lanes are 3.4 m apart or more.
 SAME_SECONDS = 0.3  # Two cars that had their own bars must be together this long: one may just be passing.
 
@@ -26,14 +29,27 @@ class SideBars:
   def __init__(self):
     self.together: dict[tuple[int, int], float] = {}  # Pairs of tracks, older one first, in the same place since when.
     self.known: set[int] = set()
+    self.kinds: dict[int, tuple[str, str, float]] = {}  # By track: the kind shown, the latest guess and since when.
+
+  def _steady_kind(self, now: float, car: TrackedCar) -> TrackedCar:
+    shown, guess, since = self.kinds.get(car.id, (car.kind, car.kind, now))
+    if car.kind != guess:
+      guess, since = car.kind, now
+    if now - since >= KIND_SECONDS:
+      shown = guess
+    self.kinds[car.id] = shown, guess, since
+    return replace(car, kind=shown)
 
   def update(self, now: float, cars: list[TrackedCar]) -> list[TrackedCar]:
-    cars = sorted(cars, key=lambda car: car.id)  # Oldest first: its bar stays when a second track appears on the same car.
+    self.kinds = {car.id: self.kinds[car.id] for car in cars if car.id in self.kinds}
+    # Oldest first: its bar stays when a second track appears on the same car.
+    cars = [self._steady_kind(now, car) for car in sorted(cars, key=lambda car: car.id)]
     since = {}
     for i, a in enumerate(cars):
       for b in cars[i + 1:]:
         known = self.together.get((a.id, b.id))
-        near = (SAME_AHEAD, SAME_ASIDE) if known is None else (STILL_SAME_AHEAD, STILL_SAME_ASIDE)
+        room = SAME_AHEAD * (LENGTHS[a.kind] + LENGTHS[b.kind]) / 2
+        near = (room, SAME_ASIDE) if known is None else (room + STILL_SAME_AHEAD, STILL_SAME_ASIDE)
         if abs(a.ahead - b.ahead) < near[0] and abs(a.aside - b.aside) < near[1]:
           new = b.id not in self.known  # It started on top of a car that has a bar: the same car, seen twice.
           since[a.id, b.id] = known if known is not None else now - SAME_SECONDS if new else now
@@ -42,8 +58,9 @@ class SideBars:
     for car in cars:
       for i, bar in enumerate(bars):
         if now - since.get((bar.id, car.id), now) >= SAME_SECONDS:
-          shown = car if car.warning and not bar.warning else bar  # Shown where the warning is.
-          bars[i] = replace(shown, id=bar.id, confidence=max(bar.confidence, car.confidence))
+          # The longer one if one is a truck, as the other is only a part of it. Else shown where the warning is.
+          shown = max(bar, car, key=lambda c: (c.kind == "truck", c.warning))
+          bars[i] = replace(shown, id=bar.id, warning=bar.warning or car.warning, confidence=max(bar.confidence, car.confidence))
           break
       else:
         bars.append(car)

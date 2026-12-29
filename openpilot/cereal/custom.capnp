@@ -517,6 +517,14 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
     aside @3 :Float32;  # m from the cameras to its near side.
     warning @4 :Bool;  # In the blind spot.
     confidence @5 :Float32 = 1;  # 0 to 1: how clearly the cameras have lately seen it.
+    kind @6 :Kind;  # A guess from its size.
+
+    enum Kind {
+      car @0;
+      van @1;
+      truck @2;
+      motorcycle @3;
+    }
   }
 
   struct Observation {

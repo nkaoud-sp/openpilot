@@ -174,9 +174,9 @@ one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the wi
 ## Live on the DSP
 
 Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v4` and the tracker instead of V-ASM's own models from the
-next drive. It never controls the car. Each car in the next lane has a bar at that edge of the screen: at the top 30 m or more
-ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). The surer
-the tracker is of a car, the more solid its bar; a red one is never fainter than 60%. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
+next drive. It never controls the car. Each vehicle in the next lane is drawn from above at that edge of the screen, to scale: at the top
+some 30 m ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`, `onroad/silhouettes.py`).
+The surer the tracker is of it, the more solid; a red one is never fainter than 60%. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
 
 First run on a comma 3X, on a desk (one recorded minute, 600 looks): it loads in 0.7 s and finds 1198 of the 1201 boxes the original
@@ -278,3 +278,23 @@ drives with the live tracker (50 minutes), of the 24228 looks at one side with a
 
 Most of the overlaps left were bars 4.5 to 8.5 m apart: cars in a queue stand closer together than a bar was tall. Bars are now 10% of the
 screen's height instead of 20%, 3.8 m of road. On three drives (98 minutes) bars then touch in 5598 of 40451 looks instead of 11962.
+
+### Motorcycles, and pictures instead of bars
+
+The detector has one class, vehicle. The tracker guesses the size, and now also tries that of a motorcycle. YOLOX-l found 24 sightings of
+motorcycles in the recordings, near boxes the detector had drawn, so any it missed altogether are not counted. Against where their wheels
+touch the road (15 sightings, some 170 looks):
+
+| | before | with a motorcycle's size |
+|---|---|---|
+| Followed too far to the side, median | 1.30 m | 0.76 m |
+| More than 1 m too far | 60% | 35% |
+
+The detector's boxes on riders are 1.2 to 1.3 m tall at that distance, not 1.6 m. It is weak on motorcycles: `v4` finds them in 126 of 170
+looks (74%) when they are near (24 or more of the window's 256 rows tall), in 40 of 142 further away, and 3 of 22 never (IoU 0.4, score 0.25). Replaying three drives (98 minutes): the same 1 of 128 overtakers and
+10 of 207 warnings of the car's own sensors missed as before, and 1536 s instead of 1489 s of warnings those sensors did not share.
+
+The size alone is a poor guess of the kind: 100 of 109 "motorcycles" and 5 in 6 "trucks" were cars. So for the picture, a motorcycle must also
+look narrow while ahead of us, and a truck tall above its wheels (`Track.kind`). In those drives 9 are then drawn as motorcycles, 3 of them
+rightly, and 30 as trucks, 16 rightly (trucks, buses, box vans); most of the rest are cars half hidden in a queue. Most motorcycles are drawn as
+cars. Warnings do not use the kind. Doing better takes a detector trained on kinds.
