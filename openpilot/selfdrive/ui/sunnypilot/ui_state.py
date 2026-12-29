@@ -48,7 +48,7 @@ class UIStateSP:
     self.sm_services_ext = [
       "modelManagerSP", "selfdriveStateSP", "longitudinalPlanSP", "backupManagerSP",
       "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay", "modelDataV2SP",
-      "spotMonitorState"
+      "spotMonitorState", "speedSignState"
     ]
 
     self.sunnylink_state = SunnylinkState()

@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRen
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.speed_sign import SpeedSignRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartCruiseControlRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_assist_indicators import LongAssistIndicatorsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
@@ -36,6 +37,7 @@ class HudRendererSP(HudRenderer):
     self.road_name_renderer = RoadNameRenderer()
     self.rocket_fuel = RocketFuel()
     self.speed_limit_renderer = SpeedLimitRenderer()
+    self.speed_sign_renderer = SpeedSignRenderer()
     self.smart_cruise_control_renderer = SmartCruiseControlRenderer()
     self.long_assist_indicators_renderer = LongAssistIndicatorsRenderer()
     self.turn_signal_controller = TurnSignalController()
@@ -69,6 +71,7 @@ class HudRendererSP(HudRenderer):
     super()._update_state()
     self.road_name_renderer.update()
     self.speed_limit_renderer.update()
+    self.speed_sign_renderer.update()
     self.smart_cruise_control_renderer.update()
     self.long_assist_indicators_renderer.update()
     self.turn_signal_controller.update()
@@ -157,6 +160,7 @@ class HudRendererSP(HudRenderer):
     self.developer_ui.render(rect)
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
+    self.speed_sign_renderer.render(rect)
     self.smart_cruise_control_renderer.render(rect)
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)

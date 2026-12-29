@@ -98,7 +98,7 @@ def read_log(path: Path) -> tuple[dict, str | None]:
   """The few signals the tracker needs, and what is wrong with the log, if anything. `video` is the frame's place in the MP4."""
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
-  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": []}
+  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": []}
   seen = models = 0
   try:
     for event in log.Event.read_multiple_bytes(data):
@@ -121,6 +121,11 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           {"cars": [{"id": car.id, "left": car.left, "ahead": round(car.ahead, 1), "aside": round(car.aside, 1), "warning": car.warning,
                      "confidence": round(car.confidence, 2), "kind": str(car.kind)}
                     for car in state.trackedCars]} if state.tracking else {}))
+      elif kind == "speedSignState":
+        state = event.speedSignState
+        result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "ms": round(state.lookMilliseconds),
+                                "seen": [[seen.limitKph, round(seen.confidence, 2), round(seen.x), round(seen.y), round(seen.size)]
+                                         for seen in state.sightings]})
       elif kind == "extrinsicsCalibration":
         calibration = event.extrinsicsCalibration
         result["calibration"].append({"t": event.logMonoTime, "rpy": [round(v, 5) for v in calibration.rpyCalib],

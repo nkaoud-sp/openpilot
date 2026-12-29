@@ -13,6 +13,7 @@ from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
+from openpilot.starpilot.sign_reader.runtime import enabled as speed_signs_enabled
 from openpilot.starpilot.spot_monitor.inference import DEFAULT_MODEL_PATH
 from openpilot.starpilot.spot_monitor.preferences import enabled as vasm_enabled
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING_KEY, exports_root as vasm_exports_root
@@ -74,6 +75,9 @@ def vasm_recording(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def vasm_export(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started and not vasm_recording(started, params, CP)
+
+def speed_signs(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and speed_signs_enabled(params)
 
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
@@ -137,6 +141,7 @@ procs = [
   PythonProcess("webcamerad", "openpilot.system.camerad.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("vasm_monitor", "openpilot.starpilot.spot_monitor.runtime", vasm_monitor, enabled=not PC),
+  PythonProcess("speed_signs", "openpilot.starpilot.sign_reader.runtime", speed_signs, enabled=not PC),
   PythonProcess("vasm_export", "openpilot.starpilot.spot_monitor.recording_export", vasm_export, enabled=not PC),
   PythonProcess("journald", "openpilot.system.journald", only_onroad, platform.system() != "Darwin"),
   PythonProcess("micd", "openpilot.system.micd", iscar),

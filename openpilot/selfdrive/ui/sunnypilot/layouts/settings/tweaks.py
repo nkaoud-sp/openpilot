@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.starpilot.sign_reader.runtime import KEY as SPEED_SIGNS_KEY
 from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING, PROGRESS_KEY as VASM_EXPORT_PROGRESS
 from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
@@ -144,6 +145,12 @@ class TweaksLayout(Widget):
       enabled=ui_state.is_offroad,
       child=True,
     )
+    self._speed_signs = toggle_item_sp(
+      title=lambda: tr("Read Speed Signs (Test)"),
+      description=lambda: tr("Read speed limit signs with the front wide camera and show the last one beside the set speed. Display only and " +
+                            "still being tested: it can miss a sign, or show one meant for another road. It never changes your speed."),
+      param=SPEED_SIGNS_KEY,
+    )
     self._vasm_show_edge_bars = toggle_item_sp(
       title=lambda: tr("Show V-ASM Edge Bars"),
       description=lambda: tr("Show the red edge bars for narrow road, front wide, and cabin camera detections. Warnings are unaffected."),
@@ -207,6 +214,7 @@ class TweaksLayout(Widget):
       self._vasm_show_confidence,
       self._vasm_show_debug,
       self._vasm_show_feeds,
+      self._speed_signs,
       self._use_c4_ui,
       self._auto_lock_button,
       self._lane_position_indicator,

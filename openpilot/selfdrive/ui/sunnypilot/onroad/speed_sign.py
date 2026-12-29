@@ -1,0 +1,52 @@
+"""The last speed limit sign the front wide camera read (starpilot/sign_reader), drawn as the sign itself. Display only."""
+import time
+
+import raylib_nb as rl
+
+from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.ui.onroad.hud_renderer import UI_CONFIG
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
+from openpilot.system.ui.lib.application import FontWeight, gui_app
+from openpilot.system.ui.lib.text_measure import measure_text_cached
+
+RED, WHITE, BLACK = (235, 32, 32), (255, 255, 255), (0, 0, 0)
+RADIUS = 80
+RING = 0.78  # Inner edge of the red ring.
+FADE_SECONDS = 0.2
+MAX_AGE_SECONDS = 5.0  # Without news from the reader, its limit is not shown.
+
+
+def sign_centre(rect: rl.Rectangle, *, metric: bool, limit_shown: bool) -> tuple[float, float]:
+  """Right of the set speed; below it when openpilot's own speed limit is shown there."""
+  width = UI_CONFIG.set_speed_width_metric if metric else UI_CONFIG.set_speed_width_imperial
+  left, top = rect.x + 60 + (UI_CONFIG.set_speed_width_imperial - width) // 2, rect.y + 45
+  if limit_shown:
+    return left + width / 2, top + UI_CONFIG.set_speed_height + 30 + RADIUS
+  return left + width + 40 + RADIUS, top + UI_CONFIG.set_speed_height / 2
+
+
+class SpeedSignRenderer:
+  def __init__(self):
+    self._font = gui_app.font(FontWeight.BOLD)
+    self._shown = FirstOrderFilter(0.0, FADE_SECONDS, 1 / gui_app.target_fps)
+    self.limit = 0  # Kept while fading out.
+
+  def update(self) -> None:
+    sm = ui_state.sm
+    fresh = sm.seen["speedSignState"] and sm.valid["speedSignState"] and time.monotonic() - sm.recv_time["speedSignState"] < MAX_AGE_SECONDS
+    limit = int(sm["speedSignState"].limitKph) if fresh else 0
+    if limit:
+      self.limit = limit
+    self._shown.update(1.0 if limit else 0.0)
+
+  def render(self, rect: rl.Rectangle) -> None:
+    if not self.limit or self._shown.x < 0.02:
+      return
+    red, white, black = (rl.Color(*color, int(255 * self._shown.x)) for color in (RED, WHITE, BLACK))
+    centre = rl.Vector2(*sign_centre(rect, metric=ui_state.is_metric, limit_shown=ui_state.speed_limit_mode != SpeedLimitMode.off))
+    rl.draw_circle_v(centre, RADIUS, white)
+    rl.draw_ring(centre, RADIUS * RING, RADIUS, 0, 360, 48, red)
+    text, size = str(self.limit), 78 if self.limit < 100 else 62
+    space = measure_text_cached(self._font, text, size)
+    rl.draw_text_ex(self._font, text, rl.Vector2(centre.x - space.x / 2, centre.y - space.y / 2), size, 0, black)

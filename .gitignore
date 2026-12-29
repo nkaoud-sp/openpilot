@@ -106,6 +106,7 @@ SKILL.md
 !.idea/tools/*
 !.run/*
 
-# V-ASM vendored runtime libraries (vendor SNPE/Hexagon and native prep), not build outputs.
+# Vendored runtime libraries for V-ASM (vendor SNPE/Hexagon and native prep) and the speed sign reader, not build outputs.
 !starpilot/assets/vision_models/vasm/*.so
 !openpilot/starpilot/spot_monitor/libvasm_prep.so
+!openpilot/starpilot/sign_reader/libsmall_net.so

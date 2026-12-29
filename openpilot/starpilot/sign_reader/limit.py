@@ -1,0 +1,77 @@
+"""From single sightings to the speed limit on the screen: a sign must be read the same way more than once."""
+
+from dataclasses import dataclass, field
+import math
+
+from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting
+
+DOUBTFUL = 0.3  # A reading less sure than this says nothing.
+CLEAR = 0.7  # One reading must be at least this sure. Lights at night often look a little like some number.
+SURE = 1.1  # Sum over a sign's readings of one number: a good one and a doubtful one are enough.
+AGREEING = 0.7  # Share of all of the sign's readings.
+SAME_SIGN_SECONDS = 0.8  # Between two looks at one sign.
+SAME_SIGN_REACH, SAME_SIGN_SPEED = 25.0, 500.0  # Strip pixels: signs move outward this much, and per second. The nearest ones are fast.
+KEPT_METERS = 3000.0  # Without another sign, a limit is forgotten after this far.
+TURN_DEGREES, TURN_SECONDS = 60.0, 10.0  # We turned off, most likely into a road with another limit.
+
+
+@dataclass
+class _Sign:
+  seen: float
+  last: Sighting
+  readings: list[Sighting] = field(default_factory=list)
+
+  def limit(self) -> int:
+    """The number we trust, or 0."""
+    sums: dict[int, float] = {}
+    for reading in self.readings:
+      sums[reading.limit] = sums.get(reading.limit, 0.0) + reading.sure
+    best = max(sums, key=lambda limit: sums[limit])
+    sure = [reading.sure for reading in self.readings if reading.limit == best]
+    return best if len(sure) >= 2 and max(sure) >= CLEAR and sums[best] >= max(SURE, AGREEING * sum(sums.values())) else 0
+
+
+def _distance(sign: _Sign, sighting: Sighting, seconds: float) -> float | None:
+  """How far this is from where the sign was, or None when it cannot be the same: signs only move outward, and up."""
+  middle = STRIP_SIZE[0] / 2
+  side = 1 if sign.last.x > middle else -1
+  outward, up, room = side * (sighting.x - sign.last.x), sign.last.y - sighting.y, SAME_SIGN_REACH + SAME_SIGN_SPEED * seconds
+  if not (-SAME_SIGN_REACH < outward < room and -SAME_SIGN_REACH < up < room and 0.6 < sighting.size / sign.last.size < 3.0):
+    return None
+  return abs(outward) + abs(up)
+
+
+class SpeedLimit:
+  """Call `update` once per look."""
+
+  def __init__(self):
+    self.limit = 0  # km/h, 0 when not known.
+    self.meters = 0.0  # Since that sign.
+    self.signs: list[_Sign] = []
+    self.now: float | None = None
+    self.turns: list[tuple[float, float]] = []  # When, and radians.
+
+  def update(self, now: float, sightings: list[Sighting], speed: float, yaw_rate: float) -> int:
+    """`speed` in m/s, `yaw_rate` in rad/s. Returns the limit in km/h, 0 when not known."""
+    dt = 0.0 if self.now is None else min(max(now - self.now, 0.0), 2.0)
+    self.now = now
+    self.meters += speed * dt
+    self.turns = [turn for turn in self.turns if now - turn[0] < TURN_SECONDS] + [(now, yaw_rate * dt)]
+    if self.limit and (self.meters > KEPT_METERS or abs(sum(turn for _, turn in self.turns)) > math.radians(TURN_DEGREES)):
+      self.limit = 0
+    self.signs = [sign for sign in self.signs if now - sign.seen <= SAME_SIGN_SECONDS]
+    free = list(self.signs)
+    for sighting in sightings:
+      if sighting.sure < DOUBTFUL:
+        continue
+      near = [(distance, i) for i, sign in enumerate(free) if (distance := _distance(sign, sighting, now - sign.seen)) is not None]
+      if near:
+        sign = free.pop(min(near)[1])
+      else:
+        sign = _Sign(now, sighting)
+        self.signs.append(sign)
+      sign.seen, sign.last = now, sighting
+      sign.readings.append(sighting)
+      if limit := sign.limit():
+        self.limit, self.meters, self.turns = limit, 0.0, []
+    return self.limit

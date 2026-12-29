@@ -1,0 +1,105 @@
+"""Reads speed limit signs while driving and publishes the last one, for the screen only. It never controls the car.
+
+Runs at the lowest priority on the little cores and uses neither the DSP nor the GPU.
+"""
+
+import os
+import signal
+import threading
+import time
+
+
+from openpilot.common.params import Params
+from openpilot.common.realtime import set_core_affinity
+from openpilot.common.swaglog import cloudlog
+from openpilot.starpilot.sign_reader.limit import SpeedLimit
+from openpilot.starpilot.sign_reader.network import SignNetworks, crop_strip, lift, prepare_strip
+from openpilot.starpilot.spot_monitor.runtime import front_client_factory, receive_cabin
+from openpilot.starpilot.vision_cpu import LITTLE_CORES
+
+KEY = "ReadSpeedSigns"
+INTERVAL_SECONDS = 0.15  # A sign can be read for about half a second.
+STANDING = 1.0  # m/s. Nothing new to read while we stand.
+MOST_BUSY = 0.25  # Share of the time spent looking. On a slower day the looks come further apart.
+FAILURE_SECONDS = 5.0
+
+
+class SignReader:
+  def __init__(self, messages, client_factory, publish, *, networks_factory=SignNetworks, prepare=prepare_strip, clock=time.monotonic):
+    self.messages, self.client_factory, self.publish = messages, client_factory, publish
+    self.networks_factory, self.prepare, self.clock = networks_factory, prepare, clock
+    self.networks = self.client = None
+    self.limit = SpeedLimit()
+    self.next_look = 0.0
+    self.last_frame = -1
+
+  def tick(self) -> None:
+    self.messages.update(0)
+    now = self.clock()
+    if now < self.next_look:
+      return
+    car = self.messages["carState"]
+    if not self.messages.valid["carState"]:
+      self.next_look = now + INTERVAL_SECONDS
+      return
+    speed, yaw_rate, sightings = float(car.vEgo), float(car.yawRate), []
+    if speed > STANDING:
+      if self.networks is None:
+        self.networks = self.networks_factory()
+      if self.client is None:
+        self.client = self.client_factory()
+      if not self.client.is_connected() and not self.client.connect(False):
+        self.next_look = now + INTERVAL_SECONDS
+        return
+      frame = receive_cabin(self.client)
+      if frame is None or frame.frame_id == self.last_frame:
+        return  # The next one is on its way.
+      self.last_frame = frame.frame_id
+      sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
+    limit = self.limit.update(now, sightings, speed, yaw_rate)
+    seconds = self.clock() - now
+    self.next_look = now + max(INTERVAL_SECONDS, seconds / MOST_BUSY)
+    self.publish(limit, self.limit.meters, seconds, sightings)
+
+  def failed(self) -> None:
+    self.client = None
+    self.limit = SpeedLimit()
+    self.next_look = self.clock() + FAILURE_SECONDS
+
+
+def main() -> None:
+  os.nice(max(0, 19 - os.getpriority(os.PRIO_PROCESS, 0)))
+  set_core_affinity(list(LITTLE_CORES))
+  from openpilot.cereal import messaging
+  from openpilot.cereal.visionipc import VisionStreamType
+  from msgq.visionipc import VisionIpcClient
+
+  stop = threading.Event()
+  for number in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(number, lambda _signal, _frame: stop.set())
+  publisher = messaging.PubMaster(["speedSignState"])
+
+  def publish(limit, meters, seconds, sightings):
+    message = messaging.new_message("speedSignState", valid=True)
+    state = message.speedSignState
+    state.limitKph, state.metersSinceSign, state.lookMilliseconds = limit, meters, 1000 * seconds
+    for wire, seen in zip(state.init("sightings", len(sightings)), sightings, strict=True):
+      wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
+    publisher.send("speedSignState", message)
+
+  reader = SignReader(messaging.SubMaster(["carState"]), lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish)
+  while not stop.is_set():
+    try:
+      reader.tick()
+    except Exception:
+      cloudlog.exception("speed sign reader")
+      reader.failed()
+    stop.wait(0.02)
+
+
+def enabled(params: Params) -> bool:
+  return params.get_bool(KEY)
+
+
+if __name__ == "__main__":
+  main()

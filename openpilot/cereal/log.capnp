@@ -2666,7 +2666,7 @@ struct Event {
     modelDataV2SP @116 :Custom.ModelDataV2SP;
     gpsLocationSP @136 :Custom.GpsLocationSP;
     spotMonitorState @137 :Custom.SpotMonitorState;
-    customReserved12 @138 :Custom.CustomReserved12;
+    speedSignState @138 :Custom.SpeedSignState;
     customReserved13 @139 :Custom.CustomReserved13;
     customReserved14 @140 :Custom.CustomReserved14;
     customReserved15 @141 :Custom.CustomReserved15;

@@ -1,0 +1,39 @@
+# Speed limit signs (test)
+
+Reads round speed limit signs, in Western and Arabic numerals, with the front wide camera and shows the last one next to the set
+speed. **For the screen only**: nothing here reaches the car's controls or openpilot's own speed limit.
+
+Turn it on in Settings, Tweaks, "Read Speed Signs (Test)". It is off by default.
+
+## How it works
+
+Six to seven times a second, `runtime.py` takes the newest wide picture and
+
+1. cuts out a strip straight ahead and shrinks it to 640 x 144 (`network.prepare_strip`). At night it is brightened first;
+2. searches the strip for signs with a small network;
+3. reads the number on each find with a second one, which can also answer "not a speed limit";
+4. shows a number once the same sign was read the same way more than once, with little disagreement (`limit.py`).
+
+A limit is forgotten after 3 km without another sign, or after a turn into another road.
+
+Both networks run on the little processor cores at the lowest priority (`small_net.cc`), so the car tracker and openpilot always go
+first. Neither the DSP nor the GPU is used. When looks take long, they come further apart instead of using more of the processor.
+
+`python -m openpilot.starpilot.sign_reader.bench` times one look on the device.
+
+## What it does not know
+
+- Which road a sign belongs to: a slip road's or a service road's sign is shown like our own.
+- That a limit ended, unless another speed limit follows.
+- Square or electronic signs, and signs above the road.
+
+## Building and training
+
+`libsmall_net.so` is `small_net.cc` built for the device; it is in the repository because the device does not build it:
+
+```bash
+aarch64-linux-gnu-g++ -O3 -ffast-math -march=armv8-a -mtune=cortex-a55 -shared -fPIC -Wall -s -o libsmall_net.so small_net.cc
+```
+
+`signs.bin` holds both networks. `openpilot/tools/sign_reader` trains them on drawn signs only, pasted on pictures from our own
+recordings. Real signs from those recordings were used for checking, never for training.

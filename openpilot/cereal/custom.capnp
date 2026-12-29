@@ -565,7 +565,20 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
 struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
-struct CustomReserved12 @0x9ccdc8676701b412 {
+struct SpeedSignState @0x9ccdc8676701b412 {
+  # The last speed limit sign read by the front wide camera (starpilot/sign_reader). For the screen only.
+  limitKph @0 :UInt16;  # 0 when not known.
+  metersSinceSign @1 :Float32;
+  lookMilliseconds @2 :Float32;
+  sightings @3 :List(Sighting);  # Of this look alone, also doubtful ones.
+
+  struct Sighting {
+    limitKph @0 :UInt16;
+    confidence @1 :Float32;  # Of the number, 0 to 1.
+    x @2 :Float32;  # Pixels in the searched strip (sign_reader/network.py).
+    y @3 :Float32;
+    size @4 :Float32;
+  }
 }
 
 struct CustomReserved13 @0xcd96dafb67a082d0 {
