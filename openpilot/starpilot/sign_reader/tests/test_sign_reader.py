@@ -124,8 +124,8 @@ def test_a_number_read_twice_is_the_limit_until_another_is():
 def test_one_reading_or_doubtful_or_changing_ones_do_not_count():
   assert set(read([seen(110)], [], [])[0]) == {0}
   assert set(read(*[[seen(110, sure=0.25)]] * 8)[0]) == {0}
-  assert set(read(*[[seen(110, sure=0.75)]] * 8)[0]) == {0}
-  assert read(*[[seen(110, sure=sure)] for sure in (0.4, 0.4, 0.85)])[0] == [0, 0, 110]
+  assert set(read(*[[seen(110, sure=0.85)]] * 8)[0]) == {0}
+  assert read(*[[seen(110, sure=sure)] for sure in (0.4, 0.4, 0.95)])[0] == [0, 0, 110]
   assert set(read([seen(30)], [seen(80)], [seen(50)], [seen(90)])[0]) == {0}
 
 

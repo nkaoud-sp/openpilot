@@ -6,7 +6,7 @@ import math
 from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting
 
 DOUBTFUL = 0.3  # A reading less sure than this says nothing.
-CLEAR = 0.8  # One reading must be at least this sure. Lights at night often look a little like some number.
+CLEAR = 0.9  # One reading must be at least this sure. Lights at night often look a little like some number.
 SURE = 1.6  # Sum over a sign's readings of one number: two good ones, or a good one and some doubtful ones.
 AGREEING = 0.7  # Share of all of the sign's readings.
 SAME_SIGN_SECONDS = 0.8  # Between two looks at one sign.
