@@ -93,6 +93,7 @@ class TrackedCar:
   ahead: float
   aside: float
   warning: bool
+  confidence: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class SpotMonitorPublisher:
         event.spotMonitorState.tracking = True
         for wire, car in zip(event.spotMonitorState.init("trackedCars", len(latest.cars)), latest.cars, strict=True):
           wire.id, wire.left, wire.ahead, wire.aside, wire.warning = car.id, car.left, car.ahead, car.aside, car.warning
+          wire.confidence = car.confidence
     self.pm.send("spotMonitorState", event)
 
 

@@ -209,6 +209,7 @@ def test_a_car_beside_us_warns_on_its_own_side_and_clears(monkeypatch, window, l
   assert drive.sent[-1].spotMonitorState.tracking
   car, = drive.sent[-1].spotMonitorState.trackedCars
   assert car.left == left and car.warning and abs(car.ahead + 5) < 2 and abs(car.aside - 2) < 1.5
+  assert 0.45 < car.confidence < 1  # The tracker's own, not the default.
   assert "tracker valid" in state and f"{'L' if left else 'R'} 1 next 0 further" in state
   drive.detector.boxes.clear()
   for _ in range(60):

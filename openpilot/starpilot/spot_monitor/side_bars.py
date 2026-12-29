@@ -42,8 +42,8 @@ class SideBars:
     for car in cars:
       for i, bar in enumerate(bars):
         if now - since.get((bar.id, car.id), now) >= SAME_SECONDS:
-          if car.warning and not bar.warning:  # Shown where the warning is.
-            bars[i] = replace(car, id=bar.id)
+          shown = car if car.warning and not bar.warning else bar  # Shown where the warning is.
+          bars[i] = replace(shown, id=bar.id, confidence=max(bar.confidence, car.confidence))
           break
       else:
         bars.append(car)

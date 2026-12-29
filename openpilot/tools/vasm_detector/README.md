@@ -175,7 +175,8 @@ one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the wi
 
 Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v4` and the tracker instead of V-ASM's own models from the
 next drive. It never controls the car. Each car in the next lane has a bar at that edge of the screen: at the top 30 m or more
-ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). `starpilot/spot_monitor/tracker_runtime.py` is the loop,
+ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`). The surer
+the tracker is of a car, the more solid its bar; a red one is never fainter than 60%. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.
 
 First run on a comma 3X, on a desk (one recorded minute, 600 looks): it loads in 0.7 s and finds 1198 of the 1201 boxes the original

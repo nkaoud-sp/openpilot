@@ -516,6 +516,7 @@ struct SpotMonitorState @0x8bd555ecf1c00268 {
     ahead @2 :Float32;  # m from the cameras to the car's middle, negative behind.
     aside @3 :Float32;  # m from the cameras to its near side.
     warning @4 :Bool;  # In the blind spot.
+    confidence @5 :Float32 = 1;  # 0 to 1: how clearly the cameras have lately seen it.
   }
 
   struct Observation {

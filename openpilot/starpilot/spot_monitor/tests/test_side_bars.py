@@ -44,3 +44,11 @@ def test_two_real_cars_keep_two_bars(other):
 
 def test_a_car_passing_another_track_does_not_lose_its_bar():
   assert all(len(bars) == 2 for bars in looks(*[[car(4, 0.0, 2.5), car(9, 20 - 4.0 * i, 2.5)] for i in range(10)]))
+
+
+def test_a_shared_bar_is_as_sure_as_its_surest_track():
+  first, second = TrackedCar(4, True, 0.0, 2.5, False, 0.3), TrackedCar(9, True, 1.0, 3.0, True, 0.7)
+  bar, = looks([first], [first, second])[-1]
+  assert (bar.id, bar.warning, bar.ahead, bar.confidence) == (4, True, 1.0, 0.7)
+  sure = TrackedCar(4, True, 0.0, 2.5, True, 0.9)
+  assert looks([sure], [sure, second])[-1][0].confidence == 0.9
