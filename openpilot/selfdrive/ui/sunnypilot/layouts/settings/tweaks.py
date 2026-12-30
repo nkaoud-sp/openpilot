@@ -158,8 +158,8 @@ class TweaksLayout(Widget):
       title=lambda: tr("Use Speed Signs as Max Speed (Test)"),
       description=lambda: tr("Drive at most 5 km/h over the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
                             "upper limit, so set it higher than the limits you expect. Raise it with the cruise button to ignore the current sign " +
-                            "until the next one. Only signs read clearly in this drive count, not saved ones. It can misread or miss a sign: watch " +
-                            "your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
+                            "until the next one. Saved limits count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
+                            "sign: watch your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
       param=SIGN_MAX_KEY,
       enabled=self._sign_max_available,
       child=True,

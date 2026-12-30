@@ -72,9 +72,8 @@ def test_switching_it_off_ends_it(drive):
   assert drive(seconds=2) == 85  # That sign still applies.
   drive.settings[KEY] = False
   drive(seconds=2)
-  drive.sign.remembered, drive.settings[KEY] = True, True
-  assert drive(seconds=2) == 0
-  drive.sign.remembered = False
+  drive.sign.limitKph, drive.settings[KEY] = 0, True
+  assert drive(seconds=2) == 0  # It no longer does.
   drive.pass_sign(60)
   assert drive() == 65
   drive.settings[READING_KEY] = False
@@ -87,6 +86,44 @@ def test_raising_the_set_speed_ignores_the_sign_until_the_next(drive):
   assert drive(set_kph=121) == 0 and drive(seconds=60) == 0
   drive.pass_sign(80)
   assert drive() == 85
+
+
+def test_a_saved_limit_sets_the_max_speed_too(drive):
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  assert drive() == 85
+  drive.sign.limitKph, drive.sign.remembered = 0, False  # Its saved stretch ends, or GPS is lost.
+  assert drive(seconds=30) == 85
+  drive.pass_sign(100)
+  assert drive() == 105
+  drive.sign.limitKph, drive.sign.remembered = 60, True  # A saved sign that was nearer.
+  assert drive() == 65
+
+
+def test_an_ignored_saved_limit_does_not_come_back_until_something_changes(drive):
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  assert drive(seconds=3) == 85
+  assert drive(set_kph=121, seconds=5) == 0
+  drive.sign.limitKph, drive.sign.remembered = 0, False
+  drive()
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  assert drive() == 0
+  drive.sign.limitKph = 60
+  assert drive() == 65
+  drive.sign.limitKph = 80
+  assert drive() == 85
+
+
+def test_an_ignored_sign_does_not_come_back_as_a_saved_limit(drive):
+  drive.pass_sign(80)
+  drive(seconds=3)
+  assert drive(set_kph=121) == 0
+  drive.sign.remembered = True
+  assert drive(seconds=5) == 0
+
+
+def test_a_saved_limit_far_below_our_speed_waits_until_we_are_slower(drive):
+  drive.sign.limitKph, drive.sign.remembered = 40, True
+  assert drive(speed=100) == 0 and drive(speed=70) == 45
 
 
 def test_lowering_or_just_setting_the_speed_does_not(drive):
@@ -142,7 +179,7 @@ def test_the_screen_shows_the_lower_speed_only_while_driving_by_it():
   assert shown_max_kph(120, sm) == 120
 
 
-def test_the_reader_counts_a_sign_once_and_only_when_read_three_times():
+def test_the_reader_counts_a_sign_once_and_only_when_read_clearly():
   limit, now, counts = SpeedLimit(), 0.0, []
   for number, looks in ((80, 6), (60, 2), (80, 3)):
     for i in range(looks):
@@ -152,3 +189,9 @@ def test_the_reader_counts_a_sign_once_and_only_when_read_three_times():
     now += 5.0
     limit.update(now, [], 20.0, 0.0)
   assert counts == [(80, 80, 1), (60, 80, 1), (80, 80, 2)]
+  for sure, steady in ((0.94, 80), (0.98, 90)):  # Two looks: only when both are very clear.
+    for i in range(2):
+      limit.update(now, [Sighting(90, sure, 100.0 - 10 * i, 70.0, 20.0 + i)], 20.0, 0.0)
+      now += 0.15
+    now += 5.0
+    assert limit.limit == 90 and limit.steady_limit == steady

@@ -19,7 +19,7 @@ Once something may be a sign, the looks come up to ten times a second while it i
 A limit is forgotten after 3 km without another sign, or after a turn into another road (felt by the device's own motion sensor).
 
 Limits are remembered (`memory.py`): while one applies, points along the road are saved with our direction, so the next time it is shown
-at once, paler, before any sign or without one. Only a sign read at least three times is saved. A sign read now comes first, unless the remembered one stood nearer to where we are.
+at once, paler, before any sign or without one. Only a sign read three times, or twice very clearly, is saved. A sign read now comes first, unless the remembered one stood nearer to where we are.
 The points stay on the device, in `/data/media/0/speed_limits/roads.jsonl`, and are not in the recordings. A wrong number is remembered too,
 until later drives read it right or it is deleted with "Saved Speed Limits" in the settings. Roads side by side in the same direction,
 closer than about 15 m, or above each other, cannot be told apart.
@@ -33,9 +33,9 @@ loops of `small_net.cc` were rewritten; the recordings tell how long each look t
 ## As max speed
 
 `max_speed.py`, run by the longitudinal planner, holds openpilot at 5 km/h over the last sign. The driver's set speed stays the upper limit,
-and the MAX on the screen shows the lower of the two. Only signs read three times in this drive count, never remembered ones. A limit under
+and the MAX on the screen shows the lower of the two. Signs read clearly in this drive count, and remembered limits. A limit under
 half our speed is ignored. The last sign stays until the next one, also after a turn, since the set speed may be too fast there. Raising
-the set speed while a sign holds us below it ignores that sign until the next. Braking is the cruise control's own, at most 0.5 m/s².
+the set speed while a sign holds us below it ignores that sign until the next, or until a different remembered limit. Braking is the cruise control's own, at most 0.5 m/s².
 
 ## What it does not know
 

@@ -574,7 +574,7 @@ struct SpeedSignState @0x9ccdc8676701b412 {
   lookMilliseconds @2 :Float32;
   sightings @3 :List(Sighting);  # Of this look alone, also doubtful ones.
   remembered @4 :Bool;  # The limit is from an earlier drive on this road, not from a sign read now.
-  steadyKph @5 :UInt16;  # The last sign read at least three times in this drive. Stays, also after a turn.
+  steadyKph @5 :UInt16;  # The last sign read clearly enough in this drive to drive by. Stays, also after a turn.
   steadySigns @6 :UInt32;  # How many of those there were: a new one, also with the same number, counts up.
 
   struct Sighting {

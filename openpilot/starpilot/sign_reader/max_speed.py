@@ -1,7 +1,7 @@
 """Optional: the last speed limit sign, plus a little, as openpilot's max speed.
 
-The driver's own set speed always stays the upper limit: a sign can only hold us below it. Only signs read several
-times in this drive count, never remembered limits, which could belong to the road beside us.
+The driver's own set speed always stays the upper limit: a sign can only hold us below it. Signs read clearly in this
+drive count, and limits remembered from earlier drives (memory.py).
 """
 
 from openpilot.common.constants import CV
@@ -27,6 +27,8 @@ class SignMaxSpeed:
   def _reset(self) -> None:
     self.signs: int | None = None  # Read so far, as counted by the reader.
     self.target = 0.0  # m/s: where the last sign puts the max speed, 0 for nowhere.
+    self.limit = 0  # km/h: of that sign.
+    self.ignored = 0  # km/h: the limit the driver chose to pass. It does not come back from memory a moment later.
     self._new_engagement()
 
   def _new_engagement(self) -> None:
@@ -34,19 +36,20 @@ class SignMaxSpeed:
     self.set_speed: float | None = None
     self.settled = 0.0  # Seconds since the driver last changed the set speed.
 
-  def _read_sign(self, state, updated: bool, v_ego: float) -> None:
-    if self.signs is None:  # Just switched on: the last sign counts only while it still applies.
-      if not updated:
-        return
-      self.signs = state.steadySigns
-      if state.remembered or state.limitKph != state.steadyKph:
-        return
-    elif state.steadySigns == self.signs:
-      return
+  def _read_sign(self, state, v_ego: float) -> None:
+    # Just switched on: the last sign counts only while it still applies.
+    new = state.steadySigns != self.signs if self.signs is not None else state.limitKph == state.steadyKph and not state.remembered
     self.signs = state.steadySigns
-    limit = state.steadyKph * CV.KPH_TO_MS
-    if limit > 0 and limit >= MOST_DROP * v_ego:
-      self.target = limit + OVER_KPH * CV.KPH_TO_MS
+    if new and state.steadyKph:
+      self.ignored = 0
+      self._follow(state.steadyKph, v_ego)
+    elif state.remembered and state.limitKph != self.ignored:
+      self.ignored = 0
+      self._follow(state.limitKph, v_ego)
+
+  def _follow(self, limit: int, v_ego: float) -> None:
+    if limit * CV.KPH_TO_MS >= MOST_DROP * v_ego:
+      self.limit, self.target = limit, (limit + OVER_KPH) * CV.KPH_TO_MS
 
   def update(self, sm, engaged: bool, v_ego: float) -> float:
     """The speed to stay below in m/s, or UNSET."""
@@ -56,8 +59,8 @@ class SignMaxSpeed:
     if not self.on:
       self._reset()
       return UNSET
-    if sm.seen["speedSignState"]:
-      self._read_sign(sm["speedSignState"], sm.updated["speedSignState"], v_ego)
+    if sm.updated["speedSignState"]:
+      self._read_sign(sm["speedSignState"], v_ego)
 
     set_kph = sm["carState"].vCruise
     if not engaged or not 0 < set_kph < V_CRUISE_UNSET:
@@ -67,7 +70,7 @@ class SignMaxSpeed:
     self.settled += self.dt
     if self.set_speed is not None and round(set_kph) != round(self.set_speed * CV.MS_TO_KPH):
       if set_speed > self.set_speed > self.target > 0 and self.settled >= SETTLED_SECONDS:
-        self.target = 0.0  # Until the next sign.
+        self.ignored, self.target = self.limit, 0.0  # Until the next sign, or a different remembered limit.
       self.settled = 0.0
     self.set_speed = set_speed
 

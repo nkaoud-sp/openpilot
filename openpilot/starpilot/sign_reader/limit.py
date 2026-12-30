@@ -8,7 +8,9 @@ from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting
 DOUBTFUL = 0.3  # A reading less sure than this says nothing.
 CLEAR = 0.9  # One reading must be at least this sure. Lights at night often look a little like some number.
 SURE = 1.6  # Sum over a sign's readings of one number: two good ones, or a good one and some doubtful ones.
-STEADY_READINGS = 3  # Of one number, before it is also remembered for later drives: lettering on a building has passed with two.
+# Before a number is also remembered for later drives, or drives the car: lettering on a building has passed with two readings.
+STEADY_READINGS = 3
+VERY_CLEAR = 0.97  # Two readings this sure are enough: fast roads and trees leave few looks at a sign.
 AGREEING = 0.7  # Share of all of the sign's readings.
 SAME_SIGN_SECONDS = 0.8  # Between two looks at one sign.
 SAME_SIGN_REACH, SAME_SIGN_SPEED = 25.0, 500.0  # Strip pixels: signs move outward this much, and per second. The nearest ones are fast.
@@ -22,6 +24,10 @@ class _Sign:
   last: Sighting
   readings: list[Sighting] = field(default_factory=list)
   steady: int = 0  # The number it was counted with.
+
+  def is_steady(self, limit: int) -> bool:
+    sure = [reading.sure for reading in self.readings if reading.limit == limit]
+    return len(sure) >= STEADY_READINGS or sum(value >= VERY_CLEAR for value in sure) >= 2
 
   def limit(self) -> int:
     """The number we trust, or 0."""
@@ -78,7 +84,7 @@ class SpeedLimit:
       sign.readings.append(sighting)
       if limit := sign.limit():
         self.limit, self.meters, self.turns = limit, 0.0, []
-        self.steady = sum(reading.limit == limit for reading in sign.readings) >= STEADY_READINGS
+        self.steady = sign.is_steady(limit)
         if self.steady and sign.steady != limit:
           sign.steady = self.steady_limit = limit
           self.steady_signs += 1
