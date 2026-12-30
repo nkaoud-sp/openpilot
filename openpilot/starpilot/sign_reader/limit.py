@@ -8,6 +8,7 @@ from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting
 DOUBTFUL = 0.3  # A reading less sure than this says nothing.
 CLEAR = 0.9  # One reading must be at least this sure. Lights at night often look a little like some number.
 SURE = 1.6  # Sum over a sign's readings of one number: two good ones, or a good one and some doubtful ones.
+STEADY_READINGS = 3  # Of one number, before it is also remembered for later drives: lettering on a building has passed with two.
 AGREEING = 0.7  # Share of all of the sign's readings.
 SAME_SIGN_SECONDS = 0.8  # Between two looks at one sign.
 SAME_SIGN_REACH, SAME_SIGN_SPEED = 25.0, 500.0  # Strip pixels: signs move outward this much, and per second. The nearest ones are fast.
@@ -47,6 +48,7 @@ class SpeedLimit:
   def __init__(self):
     self.limit = 0  # km/h, 0 when not known.
     self.meters = 0.0  # Since that sign.
+    self.steady = False  # Read often enough to be remembered.
     self.signs: list[_Sign] = []
     self.now: float | None = None
     self.turns: list[tuple[float, float]] = []  # When, and radians.
@@ -74,4 +76,5 @@ class SpeedLimit:
       sign.readings.append(sighting)
       if limit := sign.limit():
         self.limit, self.meters, self.turns = limit, 0.0, []
+        self.steady = sum(reading.limit == limit for reading in sign.readings) >= STEADY_READINGS
     return self.limit

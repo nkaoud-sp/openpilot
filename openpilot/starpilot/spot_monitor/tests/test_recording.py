@@ -65,7 +65,9 @@ def rlog(path: Path):
   message = messaging.new_message("spotMonitorState")
   side = message.spotMonitorState.init("wideObservation").left
   side.status, side.confidence, side.warning = "warning", 0.9, True
-  data += message.to_bytes()
+  for text in ("tracker valid, 98 ms a look", "tracker valid, 99 ms a look", "tracker unavailable: model load (error 7)"):
+    message.spotMonitorState.wideObservation.runtimeState = text
+    data += message.to_bytes()
   message = messaging.new_message("gpsLocationSP")
   place = message.gpsLocationSP
   place.latitude, place.longitude, place.horizontalAccuracy, place.fused = 12.5, 34.5, 4.26, True
@@ -113,6 +115,7 @@ def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
   assert data["calibration"][0] == {"t": data["calibration"][0]["t"], "rpy": [0, 0.05, 0.01], "height": [1.25]}
   assert data["signs"] == [{"t": data["signs"][0]["t"], "limit": 80, "remembered": False, "ms": 31, "seen": [[80, 0.95, 410, 77, 25]]}]
   assert data["gps"] == [{"t": data["gps"][0]["t"], "accuracy": 4.3, "fused": True}]  # Never the place.
+  assert [state["text"] for state in data["vasm_states"]] == ["tracker valid, 98 ms a look", "tracker unavailable: model load (error 7)"]
   assert data["vasm"][0]["wide"]["left"] == {"status": "warning", "confidence": 0.9, "warning": True, "frame": 0}
   for camera, side in WINDOWS:
     run("ffmpeg", "-i", str(tmp_path / f"3/{camera}_{side}.mp4"), "-f", "rawvideo", "-pix_fmt", "yuv420p", str(tmp_path / f"{camera}_{side}.yuv"))

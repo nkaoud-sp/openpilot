@@ -12,6 +12,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -100,7 +101,8 @@ def read_log(path: Path) -> tuple[dict, str | None]:
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
   result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": [],
-                  "gps": []}
+                  "gps": [], "vasm_states": []}
+  last_state = ""
   seen = models = places = 0
   try:
     for event in log.Event.read_multiple_bytes(data):
@@ -123,6 +125,11 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           {"cars": [{"id": car.id, "left": car.left, "ahead": round(car.ahead, 1), "aside": round(car.aside, 1), "warning": car.warning,
                      "confidence": round(car.confidence, 2), "kind": str(car.kind)}
                     for car in state.trackedCars]} if state.tracking else {}))
+        lanes = (state.observation, state.wideObservation, state.roadObservation)
+        text = " / ".join(lane.runtimeState for lane in lanes if lane.runtimeState)  # Says why nothing is detected.
+        if (without_numbers := re.sub(r"\d+", "", text)) != last_state:
+          last_state = without_numbers
+          result["vasm_states"].append({"t": event.logMonoTime, "text": text})
       elif kind == "speedSignState":
         state = event.speedSignState
         result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "remembered": state.remembered, "ms": round(state.lookMilliseconds),

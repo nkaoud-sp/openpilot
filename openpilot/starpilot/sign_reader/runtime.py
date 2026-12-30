@@ -82,7 +82,8 @@ class SignReader:
     if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and math.isfinite(place.bearingDeg):
       position = Position(place.latitude, place.longitude, math.radians(place.bearingDeg), place.horizontalAccuracy)
     try:
-      return self.memory.update(now, position, speed, limit, self.limit.meters)
+      shown, remembered = self.memory.update(now, position, speed, limit if self.limit.steady else 0, self.limit.meters)
+      return (shown, remembered) if shown else (limit, False)
     except Exception:  # Such as a full disk. Reading signs goes on without it.
       cloudlog.exception("speed limit memory")
       self.memory = None

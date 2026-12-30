@@ -75,7 +75,7 @@ class TrackerRuntime:
   def _reset(self, status: str, reason: str) -> None:
     """Drop every car and warning. The screen's status line says why."""
     now_ns = self.mono_clock()
-    self.runtime_state = f"tracker {status}: {reason[:100]}"
+    self.runtime_state = f"tracker {status}: {reason[:400]}"  # Recordings keep it all.
     if status == self.status and not self.clients:
       return
     cloudlog.event("vasm.tracker", status=status, reason=reason)

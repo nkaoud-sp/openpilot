@@ -240,6 +240,23 @@ def test_the_next_drive_shows_the_limit_before_any_sign(tmp_path):
   assert set(drive(lambda _: [])) == {(0, False)}
 
 
+def test_a_sign_read_only_twice_is_shown_but_not_remembered():
+  known = [0]
+  made, time, sent = reader(networks=lambda look: [seen(60)] if look < 2 else [], place=SimpleNamespace(fused=False),
+                            memory=SimpleNamespace(update=lambda _now, _position, _speed, limit, _meters: (limit or known[0], not limit and known[0] > 0)))
+  told, update = [], made.memory.update
+  made.memory.update = lambda *given: told.append(given[3]) or update(*given)
+  for _ in range(60):
+    made.tick()
+    time[0] += 0.02
+  assert sent[-1][1] == 60 and not sent[-1][5] and set(told) == {0}
+  known[0] = 80  # What earlier drives agreed on is trusted more.
+  for _ in range(20):
+    made.tick()
+    time[0] += 0.02
+  assert sent[-1][1] == 80 and sent[-1][5]
+
+
 def test_a_broken_memory_does_not_stop_the_reading():
   def broken(*_):
     raise OSError("no space left")

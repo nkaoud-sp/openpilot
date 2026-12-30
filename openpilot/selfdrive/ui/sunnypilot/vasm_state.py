@@ -8,6 +8,7 @@ from openpilot.starpilot.spot_monitor.preferences import read_preferences
 from openpilot.starpilot.spot_monitor.recording import KEY as RECORDING_KEY
 
 REFRESH_NS = 1_000_000_000
+SHOWN_TEXT = 130  # Errors can be long.
 CARS_TTL_S = 0.5  # Tracked cars move: older positions are not shown.
 
 
@@ -104,7 +105,7 @@ class VASMState:
       age = time.monotonic() - sm.recv_time['spotMonitorState']
       observation = sm['spotMonitorState'].observation
       messages = f"last {age:.0f}s ago"
-      runtime_line = f"cabin {observation.runtimeState} | seq {observation.sequence}"
+      runtime_line = f"cabin {observation.runtimeState[:SHOWN_TEXT]} | seq {observation.sequence}"
       front_observation = sm['spotMonitorState'].wideObservation
       front_line = f"front {front_observation.runtimeState} | seq {front_observation.sequence}"
       road_observation = sm['spotMonitorState'].roadObservation
