@@ -18,6 +18,12 @@ Once something may be a sign, the looks come up to ten times a second while it i
 
 A limit is forgotten after 3 km without another sign, or after a turn into another road (felt by the device's own motion sensor).
 
+Limits are remembered (`memory.py`): while one applies, points along the road are saved with our direction, so the next time it is shown
+at once, paler, before any sign or without one. A sign read now comes first, unless the remembered one stood nearer to where we are.
+The points stay on the device, in `/data/media/0/speed_limits/roads.jsonl`, and are not in the recordings. A wrong number is remembered too,
+until later drives read it right or it is deleted with "Saved Speed Limits" in the settings. Roads side by side in the same direction,
+closer than about 15 m, or above each other, cannot be told apart.
+
 Both networks run on the little processor cores at the lowest priority (`small_net.cc`), so the car tracker and openpilot always go
 first. Neither the DSP nor the GPU is used. When looks take long, they come further apart instead of using more of the processor.
 

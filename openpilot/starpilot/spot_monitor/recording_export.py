@@ -36,6 +36,7 @@ VIDEOS = {"wide": "ecamera.hevc", "cabin": "dcamera.hevc"}
 INDEXES = {"wideRoadEncodeIdx": "wide", "cabinEncodeIdx": "cabin", "narrowRoadEncodeIdx": "narrow"}
 OUTPUT_SIZE = (640, 512)  # Twice the detector's input, so labels can be made from it.
 CAR_STATE_EVERY = 5  # 100 Hz to the cameras' 20 Hz.
+GPS_EVERY = 20  # Once a second.
 LANES_EVERY = 4  # 20 Hz to 5 Hz.
 MAX_EXPORTS_BYTES = 10 * 1024 ** 3
 IDLE_SECONDS = 10
@@ -98,8 +99,9 @@ def read_log(path: Path) -> tuple[dict, str | None]:
   """The few signals the tracker needs, and what is wrong with the log, if anything. `video` is the frame's place in the MP4."""
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
-  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": []}
-  seen = models = 0
+  result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": [],
+                  "gps": []}
+  seen = models = places = 0
   try:
     for event in log.Event.read_multiple_bytes(data):
       kind = event.which()
@@ -123,9 +125,14 @@ def read_log(path: Path) -> tuple[dict, str | None]:
                     for car in state.trackedCars]} if state.tracking else {}))
       elif kind == "speedSignState":
         state = event.speedSignState
-        result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "ms": round(state.lookMilliseconds),
+        result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "remembered": state.remembered, "ms": round(state.lookMilliseconds),
                                 "seen": [[seen.limitKph, round(seen.confidence, 2), round(seen.x), round(seen.y), round(seen.size)]
                                          for seen in state.sightings]})
+      elif kind == "gpsLocationSP":
+        if places % GPS_EVERY == 0:  # Only how good it was: recordings are shared, and never say where we were.
+          place = event.gpsLocationSP
+          result["gps"].append({"t": event.logMonoTime, "accuracy": round(place.horizontalAccuracy, 1), "fused": place.fused})
+        places += 1
       elif kind == "extrinsicsCalibration":
         calibration = event.extrinsicsCalibration
         result["calibration"].append({"t": event.logMonoTime, "rpy": [round(v, 5) for v in calibration.rpyCalib],

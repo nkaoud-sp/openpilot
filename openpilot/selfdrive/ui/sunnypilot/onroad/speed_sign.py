@@ -14,6 +14,7 @@ RED, WHITE, BLACK = (235, 32, 32), (255, 255, 255), (0, 0, 0)
 RADIUS = 80
 RING = 0.78  # Inner edge of the red ring.
 FADE_SECONDS = 0.2
+REMEMBERED = 0.55  # How strongly a limit from an earlier drive is drawn: paler than a sign just read.
 MAX_AGE_SECONDS = 5.0  # Without news from the reader, its limit is not shown.
 
 
@@ -38,7 +39,7 @@ class SpeedSignRenderer:
     limit = int(sm["speedSignState"].limitKph) if fresh else 0
     if limit:
       self.limit = limit
-    self._shown.update(1.0 if limit else 0.0)
+    self._shown.update((REMEMBERED if sm["speedSignState"].remembered else 1.0) if limit else 0.0)
 
   def render(self, rect: rl.Rectangle) -> None:
     if not self.limit or self._shown.x < 0.02:

@@ -66,6 +66,10 @@ def rlog(path: Path):
   side = message.spotMonitorState.init("wideObservation").left
   side.status, side.confidence, side.warning = "warning", 0.9, True
   data += message.to_bytes()
+  message = messaging.new_message("gpsLocationSP")
+  place = message.gpsLocationSP
+  place.latitude, place.longitude, place.horizontalAccuracy, place.fused = 12.5, 34.5, 4.26, True
+  data += message.to_bytes()
   message = messaging.new_message("speedSignState")
   message.speedSignState.limitKph, message.speedSignState.lookMilliseconds = 80, 31.4
   sign = message.speedSignState.init("sightings", 1)[0]
@@ -107,7 +111,8 @@ def test_export_keeps_every_frame_window_and_signal(segment, tmp_path):
   assert data["lanes"][0]["lines"][3] == [5.4, 5.8, 6.2, 6.6] and data["lanes"][0]["probs"] == [0.5, 1, 1, 0.25]
   assert data["lanes"][0]["edges"][0][0] == -6 and data["lanes"][0]["edge_stds"] == [0.1, 0.2]
   assert data["calibration"][0] == {"t": data["calibration"][0]["t"], "rpy": [0, 0.05, 0.01], "height": [1.25]}
-  assert data["signs"] == [{"t": data["signs"][0]["t"], "limit": 80, "ms": 31, "seen": [[80, 0.95, 410, 77, 25]]}]
+  assert data["signs"] == [{"t": data["signs"][0]["t"], "limit": 80, "remembered": False, "ms": 31, "seen": [[80, 0.95, 410, 77, 25]]}]
+  assert data["gps"] == [{"t": data["gps"][0]["t"], "accuracy": 4.3, "fused": True}]  # Never the place.
   assert data["vasm"][0]["wide"]["left"] == {"status": "warning", "confidence": 0.9, "warning": True, "frame": 0}
   for camera, side in WINDOWS:
     run("ffmpeg", "-i", str(tmp_path / f"3/{camera}_{side}.mp4"), "-f", "rawvideo", "-pix_fmt", "yuv420p", str(tmp_path / f"{camera}_{side}.yuv"))

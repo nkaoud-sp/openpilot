@@ -566,11 +566,12 @@ struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
 struct SpeedSignState @0x9ccdc8676701b412 {
-  # The last speed limit sign read by the front wide camera (starpilot/sign_reader). For the screen only.
+  # The last speed limit sign read by the front wide camera (starpilot/sign_reader), or remembered here. For the screen only.
   limitKph @0 :UInt16;  # 0 when not known.
   metersSinceSign @1 :Float32;
   lookMilliseconds @2 :Float32;
   sightings @3 :List(Sighting);  # Of this look alone, also doubtful ones.
+  remembered @4 :Bool;  # The limit is from an earlier drive on this road, not from a sign read now.
 
   struct Sighting {
     limitKph @0 :UInt16;

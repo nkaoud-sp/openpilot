@@ -17,7 +17,7 @@ class Messages(dict):
 def screen(monkeypatch):
   """What is written, and the state behind it."""
   written, now = [], [100.0]
-  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(limitKph=0)), is_metric=True, speed_limit_mode=Mode.off)
+  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(limitKph=0, remembered=False)), is_metric=True, speed_limit_mode=Mode.off)
   monkeypatch.setattr(speed_sign, "ui_state", state)
   monkeypatch.setattr(speed_sign, "time", SimpleNamespace(monotonic=lambda: now[0]))
   monkeypatch.setattr(speed_sign, "gui_app", SimpleNamespace(font=lambda _weight: None, target_fps=20))
@@ -34,13 +34,20 @@ def screen(monkeypatch):
     written.clear()
     renderer.render(RECT)
     return written
-  return SimpleNamespace(show=show, now=now)
+  return SimpleNamespace(show=show, now=now, renderer=renderer, state=state)
 
 
 def test_the_sign_shows_the_limit_and_goes_with_it(screen):
   assert screen.show(0) == []
   assert screen.show(80) == ["80"] and screen.show(120) == ["120"]
   assert screen.show(0) == []
+
+
+def test_a_remembered_limit_is_paler(screen):
+  screen.show(80)
+  read = screen.renderer._shown.x
+  screen.state.sm["speedSignState"].remembered = True
+  assert screen.show(80) == ["80"] and 0.4 < screen.renderer._shown.x < 0.7 < read
 
 
 def test_nothing_is_shown_when_the_reader_is_silent(screen):

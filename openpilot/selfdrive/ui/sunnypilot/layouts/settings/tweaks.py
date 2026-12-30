@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.starpilot.sign_reader.memory import saved_limits
 from openpilot.starpilot.sign_reader.runtime import KEY as SPEED_SIGNS_KEY
 from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING, PROGRESS_KEY as VASM_EXPORT_PROGRESS
@@ -148,8 +149,15 @@ class TweaksLayout(Widget):
     self._speed_signs = toggle_item_sp(
       title=lambda: tr("Read Speed Signs (Test)"),
       description=lambda: tr("Read speed limit signs with the front wide camera and show the last one beside the set speed. Display only and " +
-                            "still being tested: it can miss a sign, or show one meant for another road. It never changes your speed."),
+                            "still being tested: it can miss a sign, or show one meant for another road. It never changes your speed. Limits are " +
+                            "saved on this device with their place, and shown paler when you drive there again."),
       param=SPEED_SIGNS_KEY,
+    )
+    self._forget_limits_button = button_item_sp(
+      title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
+      description=lambda: tr("Delete every speed limit saved from the signs, for example when a wrong one keeps coming back. " +
+                            "Can only be done while parked."),
+      callback=self._on_forget_limits, enabled=ui_state.is_offroad,
     )
     self._vasm_show_edge_bars = toggle_item_sp(
       title=lambda: tr("Show V-ASM Edge Bars"),
@@ -215,6 +223,7 @@ class TweaksLayout(Widget):
       self._vasm_show_debug,
       self._vasm_show_feeds,
       self._speed_signs,
+      self._forget_limits_button,
       self._use_c4_ui,
       self._auto_lock_button,
       self._lane_position_indicator,
@@ -281,6 +290,14 @@ class TweaksLayout(Widget):
   def _vasm_record_title(self) -> str:
     title = tr("Record for V-ASM")
     return f"{title} ({tr('copying')} {self._vasm_export_progress} min)" if self._vasm_export_progress else title
+
+  @staticmethod
+  def _on_forget_limits() -> None:
+    def _forget(result):
+      if result == DialogResult.CONFIRM and ui_state.is_offroad():
+        saved_limits().unlink(missing_ok=True)
+
+    gui_app.push_widget(ConfirmDialog(tr("Delete all saved speed limits?"), tr("Delete"), callback=_forget))
 
   @staticmethod
   def _on_use_c4_ui(state: bool):

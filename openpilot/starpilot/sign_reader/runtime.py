@@ -3,16 +3,17 @@
 Runs at the lowest priority on the little cores and uses neither the DSP nor the GPU.
 """
 
+import math
 import os
 import signal
 import threading
 import time
 
-
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.sign_reader.limit import SpeedLimit
+from openpilot.starpilot.sign_reader.memory import Position, RoadMemory, saved_limits
 from openpilot.starpilot.sign_reader.network import SignNetworks, crop_strip, lift, prepare_strip
 from openpilot.starpilot.spot_monitor.runtime import front_client_factory, receive_cabin
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
@@ -29,10 +30,12 @@ FAILURE_SECONDS = 5.0
 
 
 class SignReader:
-  def __init__(self, messages, client_factory, publish, *, networks_factory=SignNetworks, prepare=prepare_strip, clock=time.monotonic):
+  def __init__(self, messages, client_factory, publish, *, networks_factory=SignNetworks, prepare=prepare_strip, clock=time.monotonic,
+               memory=None):
     self.messages, self.client_factory, self.publish = messages, client_factory, publish
     self.networks_factory, self.prepare, self.clock = networks_factory, prepare, clock
     self.networks = self.client = None
+    self.memory = memory
     self.limit = SpeedLimit()
     self.next_look = 0.0
     self.closer_until = 0.0
@@ -64,13 +67,26 @@ class SignReader:
         return  # The next one is on its way.
       self.last_frame = frame.frame_id
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
-    limit = self.limit.update(now, sightings, speed, yaw_rate)
+    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate))
     seconds = self.clock() - now
     if any(seen.sure >= MAYBE for seen in sightings):
       self.closer_until = now + STAY_SECONDS
     interval, busy = (CLOSER_SECONDS, MOST_BUSY_CLOSER) if now < self.closer_until else (INTERVAL_SECONDS, MOST_BUSY)
     self.next_look = now + max(interval, seconds / busy)
-    self.publish(limit, self.limit.meters, seconds, sightings)
+    self.publish(limit, self.limit.meters, seconds, sightings, remembered)
+
+  def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
+    if self.memory is None:
+      return limit, False
+    place, position = self.messages["gpsLocationSP"], None
+    if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and math.isfinite(place.bearingDeg):
+      position = Position(place.latitude, place.longitude, math.radians(place.bearingDeg), place.horizontalAccuracy)
+    try:
+      return self.memory.update(now, position, speed, limit, self.limit.meters)
+    except Exception:  # Such as a full disk. Reading signs goes on without it.
+      cloudlog.exception("speed limit memory")
+      self.memory = None
+      return limit, False
 
   def failed(self) -> None:
     self.client = None
@@ -91,15 +107,21 @@ def main() -> None:
     signal.signal(number, lambda _signal, _frame: stop.set())
   publisher = messaging.PubMaster(["speedSignState"])
 
-  def publish(limit, meters, seconds, sightings):
+  def publish(limit, meters, seconds, sightings, remembered):
     message = messaging.new_message("speedSignState", valid=True)
     state = message.speedSignState
-    state.limitKph, state.metersSinceSign, state.lookMilliseconds = limit, meters, 1000 * seconds
+    state.limitKph, state.metersSinceSign, state.lookMilliseconds, state.remembered = limit, meters, 1000 * seconds, remembered
     for wire, seen in zip(state.init("sightings", len(sightings)), sightings, strict=True):
       wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
     publisher.send("speedSignState", message)
 
-  reader = SignReader(messaging.SubMaster(["carState", "deviceMotion"]), lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish)
+  try:
+    memory = RoadMemory(saved_limits())
+  except OSError:
+    cloudlog.exception("speed limit memory")
+    memory = None
+  messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP"])
+  reader = SignReader(messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish, memory=memory)
   while not stop.is_set():
     try:
       reader.tick()
@@ -107,6 +129,8 @@ def main() -> None:
       cloudlog.exception("speed sign reader")
       reader.failed()
     stop.wait(0.02)
+  if reader.memory is not None:
+    reader.memory.save(time.monotonic())
 
 
 def enabled(params: Params) -> bool:

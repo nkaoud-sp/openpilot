@@ -8,6 +8,7 @@ import pytest
 
 from openpilot.starpilot.sign_reader import network
 from openpilot.starpilot.sign_reader.limit import KEPT_METERS, SpeedLimit
+from openpilot.starpilot.sign_reader.memory import METERS_PER_DEGREE, RoadMemory
 from openpilot.starpilot.sign_reader.network import READ_SIZE, STRIP, STRIP_SIZE, Sighting, SignNetworks, SmallNet, crop_strip, cut, lift, strip_for
 from openpilot.starpilot.sign_reader.runtime import INTERVAL_SECONDS, SignReader
 
@@ -155,12 +156,13 @@ class Messages(dict):
   def __init__(self, **messages):
     super().__init__(messages)
     self.valid = dict.fromkeys(messages, True)
+    self.alive = dict.fromkeys(messages, True)
 
   def update(self, _):
     pass
 
 
-def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0):
+def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=None, place=None):
   time = [100.0]
   y = np.zeros((1208, 1928), np.uint8)
   client = SimpleNamespace(width=1928, height=1208, stride=1928, uv_offset=1928 * 1208, frame_id=0, timestamp_eof=1, is_connected=lambda: True)
@@ -175,9 +177,10 @@ def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0):
     time[0] += look_seconds
     return networks(len(sent)) if networks else [seen(80)]
   messages = Messages(carState=SimpleNamespace(vEgo=speed),
-                      deviceMotion=SimpleNamespace(angularVelocityDevice=SimpleNamespace(z=yaw_rate, valid=True)))
+                      deviceMotion=SimpleNamespace(angularVelocityDevice=SimpleNamespace(z=yaw_rate, valid=True)),
+                      gpsLocationSP=place)
   made = SignReader(messages, lambda: client, lambda *state: sent.append((time[0], *state)), networks_factory=lambda: look,
-                    prepare=lambda strip: np.zeros((*STRIP_SIZE[::-1], 3), np.uint8), clock=lambda: time[0])
+                    prepare=lambda strip: np.zeros((*STRIP_SIZE[::-1], 3), np.uint8), clock=lambda: time[0], memory=memory)
   return made, time, sent
 
 
@@ -215,6 +218,36 @@ def test_a_turn_felt_by_the_device_forgets_the_limit():
     return [state[1] for state in sent]
   assert 80 in limits(True) and limits(True)[-1] == 0
   assert limits(False)[-1] == 80
+
+
+def test_the_next_drive_shows_the_limit_before_any_sign(tmp_path):
+  place = SimpleNamespace(latitude=10.0, longitude=20.0, bearingDeg=0.0, horizontalAccuracy=3.0, fused=True)
+
+  def drive(networks, meters=300):
+    place.latitude = 10.0
+    made, time, sent = reader(networks=networks, memory=RoadMemory(tmp_path / "saved" / "roads.jsonl"), place=place)
+    for _ in range(int(meters / 0.4)):
+      made.tick()
+      time[0] += 0.02
+      place.latitude += 0.4 / METERS_PER_DEGREE
+    made.memory.save(time[0])
+    return [(state[1], state[5]) for state in sent]
+  assert set(drive(lambda look: [seen(80)] if look < 6 else [])) == {(0, False), (80, False)}
+  assert (tmp_path / "saved" / "roads.jsonl").exists()
+  again = drive(lambda _: [])
+  assert again[0] == (0, False) and again[25] == (80, True) == again[-1]
+  place.fused = False
+  assert set(drive(lambda _: [])) == {(0, False)}
+
+
+def test_a_broken_memory_does_not_stop_the_reading():
+  def broken(*_):
+    raise OSError("no space left")
+  made, time, sent = reader(memory=SimpleNamespace(update=broken), place=SimpleNamespace(fused=False))
+  for _ in range(100):
+    made.tick()
+    time[0] += 0.02
+  assert made.memory is None and sent[-1][1] == 80 and not sent[-1][5]
 
 
 def test_nothing_is_searched_while_standing_and_a_failure_starts_over():
