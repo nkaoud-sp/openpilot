@@ -2,6 +2,7 @@ import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.starpilot.sign_reader.max_speed import shown_max_kph
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -74,7 +75,7 @@ class HudRenderer(Widget):
 
     car_state = sm['carState']
 
-    self.set_speed = car_state.vCruiseCluster
+    self.set_speed = shown_max_kph(car_state.vCruiseCluster, sm)
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
     self.is_cruise_available = self.set_speed != -1
 

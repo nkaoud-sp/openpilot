@@ -8,6 +8,7 @@ from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
+from openpilot.starpilot.sign_reader.max_speed import shown_max_kph
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -155,7 +156,7 @@ class HudRenderer(Widget):
 
     car_state = sm['carState']
 
-    set_speed = car_state.vCruiseCluster
+    set_speed = shown_max_kph(car_state.vCruiseCluster, sm)
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()

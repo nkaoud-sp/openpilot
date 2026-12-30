@@ -1,7 +1,7 @@
 # Speed limit signs (test)
 
 Reads round speed limit signs, in Western and Arabic numerals, with the front wide camera and shows the last one next to the set
-speed. **For the screen only**: nothing here reaches the car's controls or openpilot's own speed limit.
+speed. That is for the screen only, unless "Use Speed Signs as Max Speed (Test)" is on too.
 
 Turn it on in Settings, Tweaks, "Read Speed Signs (Test)". It is off by default.
 
@@ -29,6 +29,13 @@ first. Neither the DSP nor the GPU is used. When looks take long, they come furt
 
 `python -m openpilot.starpilot.sign_reader.bench` times one look on the device. While driving with the tracker, a look took 162 ms on a C3X before the
 loops of `small_net.cc` were rewritten; the recordings tell how long each look takes now.
+
+## As max speed
+
+`max_speed.py`, run by the longitudinal planner, holds openpilot at 5 km/h over the last sign. The driver's set speed stays the upper limit,
+and the MAX on the screen shows the lower of the two. Only signs read three times in this drive count, never remembered ones. A limit under
+half our speed is ignored. The last sign stays until the next one, also after a turn, since the set speed may be too fast there. Raising
+the set speed while a sign holds us below it ignores that sign until the next. Braking is the cruise control's own, at most 0.5 m/s².
 
 ## What it does not know
 

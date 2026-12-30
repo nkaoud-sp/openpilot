@@ -73,7 +73,7 @@ class SignReader:
       self.closer_until = now + STAY_SECONDS
     interval, busy = (CLOSER_SECONDS, MOST_BUSY_CLOSER) if now < self.closer_until else (INTERVAL_SECONDS, MOST_BUSY)
     self.next_look = now + max(interval, seconds / busy)
-    self.publish(limit, self.limit.meters, seconds, sightings, remembered)
+    self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs))
 
   def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
     if self.memory is None:
@@ -108,10 +108,11 @@ def main() -> None:
     signal.signal(number, lambda _signal, _frame: stop.set())
   publisher = messaging.PubMaster(["speedSignState"])
 
-  def publish(limit, meters, seconds, sightings, remembered):
+  def publish(limit, meters, seconds, sightings, remembered, steady):
     message = messaging.new_message("speedSignState", valid=True)
     state = message.speedSignState
     state.limitKph, state.metersSinceSign, state.lookMilliseconds, state.remembered = limit, meters, 1000 * seconds, remembered
+    state.steadyKph, state.steadySigns = steady
     for wire, seen in zip(state.init("sightings", len(sightings)), sightings, strict=True):
       wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
     publisher.send("speedSignState", message)

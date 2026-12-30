@@ -208,6 +208,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   e2eAlerts @7 :E2eAlerts;
   launchAssistActive @8 :Bool;
   haltAssistActive @9 :Bool;
+  speedSignMax @10 :Float32;  # m/s: the max speed by the last speed limit sign, 0 when none applies or it is switched off.
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
@@ -308,6 +309,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccVision @1;
     sccMap @2;
     speedLimitAssist @3;
+    speedSign @4;
   }
 
   struct E2eAlerts {
@@ -566,12 +568,14 @@ struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
 struct SpeedSignState @0x9ccdc8676701b412 {
-  # The last speed limit sign read by the front wide camera (starpilot/sign_reader), or remembered here. For the screen only.
+  # The last speed limit sign read by the front wide camera (starpilot/sign_reader), or remembered here.
   limitKph @0 :UInt16;  # 0 when not known.
   metersSinceSign @1 :Float32;
   lookMilliseconds @2 :Float32;
   sightings @3 :List(Sighting);  # Of this look alone, also doubtful ones.
   remembered @4 :Bool;  # The limit is from an earlier drive on this road, not from a sign read now.
+  steadyKph @5 :UInt16;  # The last sign read at least three times in this drive. Stays, also after a turn.
+  steadySigns @6 :UInt32;  # How many of those there were: a new one, also with the same number, counts up.
 
   struct Sighting {
     limitKph @0 :UInt16;

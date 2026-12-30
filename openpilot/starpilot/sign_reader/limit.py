@@ -21,6 +21,7 @@ class _Sign:
   seen: float
   last: Sighting
   readings: list[Sighting] = field(default_factory=list)
+  steady: int = 0  # The number it was counted with.
 
   def limit(self) -> int:
     """The number we trust, or 0."""
@@ -49,6 +50,7 @@ class SpeedLimit:
     self.limit = 0  # km/h, 0 when not known.
     self.meters = 0.0  # Since that sign.
     self.steady = False  # Read often enough to be remembered.
+    self.steady_limit, self.steady_signs = 0, 0  # The last sign read that often, and how many there were. Turns do not end it.
     self.signs: list[_Sign] = []
     self.now: float | None = None
     self.turns: list[tuple[float, float]] = []  # When, and radians.
@@ -77,4 +79,7 @@ class SpeedLimit:
       if limit := sign.limit():
         self.limit, self.meters, self.turns = limit, 0.0, []
         self.steady = sum(reading.limit == limit for reading in sign.readings) >= STEADY_READINGS
+        if self.steady and sign.steady != limit:
+          sign.steady = self.steady_limit = limit
+          self.steady_signs += 1
     return self.limit

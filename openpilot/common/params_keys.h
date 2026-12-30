@@ -274,7 +274,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMRecording", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | DONT_LOG, BOOL}},  // One press records until the drive ends.
     {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
     {"VASMTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Unset runs V-ASM's per-window models.
-    {"ReadSpeedSigns", {PERSISTENT | DONT_LOG, BOOL}},  // starpilot/sign_reader, display only.
+    {"ReadSpeedSigns", {PERSISTENT | DONT_LOG, BOOL}},  // starpilot/sign_reader.
+    {"SpeedSignMaxSpeed", {PERSISTENT | DONT_LOG, BOOL}},  // The last sign + 5 km/h as max speed.
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},

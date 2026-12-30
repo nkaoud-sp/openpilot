@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.starpilot.sign_reader.max_speed import KEY as SIGN_MAX_KEY
 from openpilot.starpilot.sign_reader.memory import saved_limits
 from openpilot.starpilot.sign_reader.runtime import KEY as SPEED_SIGNS_KEY
 from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
@@ -148,10 +149,20 @@ class TweaksLayout(Widget):
     )
     self._speed_signs = toggle_item_sp(
       title=lambda: tr("Read Speed Signs (Test)"),
-      description=lambda: tr("Read speed limit signs with the front wide camera and show the last one beside the set speed. Display only and " +
-                            "still being tested: it can miss a sign, or show one meant for another road. It never changes your speed. Limits are " +
+      description=lambda: tr("Read speed limit signs with the front wide camera and show the last one beside the set speed. This is " +
+                            "still being tested: it can miss a sign, or show one meant for another road. Limits are " +
                             "saved on this device with their place, and shown paler when you drive there again."),
       param=SPEED_SIGNS_KEY,
+    )
+    self._sign_max_speed = toggle_item_sp(
+      title=lambda: tr("Use Speed Signs as Max Speed (Test)"),
+      description=lambda: tr("Drive at most 5 km/h over the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
+                            "upper limit, so set it higher than the limits you expect. Raise it with the cruise button to ignore the current sign " +
+                            "until the next one. Only signs read clearly in this drive count, not saved ones. It can misread or miss a sign: watch " +
+                            "your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
+      param=SIGN_MAX_KEY,
+      enabled=self._sign_max_available,
+      child=True,
     )
     self._forget_limits_button = button_item_sp(
       title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
@@ -223,6 +234,7 @@ class TweaksLayout(Widget):
       self._vasm_show_debug,
       self._vasm_show_feeds,
       self._speed_signs,
+      self._sign_max_speed,
       self._forget_limits_button,
       self._use_c4_ui,
       self._auto_lock_button,
@@ -290,6 +302,10 @@ class TweaksLayout(Widget):
   def _vasm_record_title(self) -> str:
     title = tr("Record for V-ASM")
     return f"{title} ({tr('copying')} {self._vasm_export_progress} min)" if self._vasm_export_progress else title
+
+  def _sign_max_available(self) -> bool:
+    controls_speed = ui_state.has_longitudinal_control or (ui_state.CP_SP is not None and not ui_state.CP_SP.pcmCruiseSpeed)
+    return controls_speed and not ui_state.engaged and self._speed_signs.action_item.get_state()
 
   @staticmethod
   def _on_forget_limits() -> None:

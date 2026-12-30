@@ -101,8 +101,8 @@ def read_log(path: Path) -> tuple[dict, str | None]:
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
   result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": [],
-                  "gps": [], "vasm_states": []}
-  last_state = ""
+                  "gps": [], "vasm_states": [], "sign_max": []}
+  last_state, last_max = "", 0.0
   seen = models = places = 0
   try:
     for event in log.Event.read_multiple_bytes(data):
@@ -115,7 +115,8 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           car = event.carState
           result["car"].append({"t": event.logMonoTime, "v": round(car.vEgo, 3), "steer": round(car.steeringAngleDeg, 2),
                                 "yaw": round(car.yawRate, 4), "blink_l": car.leftBlinker, "blink_r": car.rightBlinker,
-                                "bsm_l": car.leftBlindspot, "bsm_r": car.rightBlindspot, "gear": str(car.gearShifter)})
+                                "bsm_l": car.leftBlindspot, "bsm_r": car.rightBlindspot, "gear": str(car.gearShifter),
+                                "set": round(car.vCruise)})
         seen += 1
       elif kind == "spotMonitorState":
         state = event.spotMonitorState
@@ -135,6 +136,10 @@ def read_log(path: Path) -> tuple[dict, str | None]:
         result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "remembered": state.remembered, "ms": round(state.lookMilliseconds),
                                 "seen": [[seen.limitKph, round(seen.confidence, 2), round(seen.x), round(seen.y), round(seen.size)]
                                          for seen in state.sightings]})
+      elif kind == "longitudinalPlanSP":
+        if (sign_max := event.longitudinalPlanSP.speedSignMax) != last_max:  # Where a sign put the max speed.
+          last_max = sign_max
+          result["sign_max"].append({"t": event.logMonoTime, "kph": round(sign_max * 3.6)})
       elif kind == "gpsLocationSP":
         if places % GPS_EVERY == 0:  # Only how good it was: recordings are shared, and never say where we were.
           place = event.gpsLocationSP
