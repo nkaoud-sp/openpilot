@@ -36,7 +36,10 @@ class SpeedBumps:
     self.displayed = None
     self.last_motion = None
     self.crossing = False
-    self.pending_event = None
+    self.capture = None
+    self.recording_samples = []
+    self.was_brake = False
+    self.rejection_reason = "awaiting_bump"
     self.reset_learning()
 
   def reset_learning(self):
@@ -63,8 +66,10 @@ class SpeedBumps:
     self.bumps = self.bumps[-512:]
     self.params.put("LearnedSpeedBumps", list(map(list, self.bumps)))
     self.active, self.passed = None, bump
-    if self.params.get_bool("SpeedBumpLogRecording"):
-      self.pending_event = {"bump": list(bump), "samples": list(self.samples), "post": []}
+    if self.capture is not None:
+      self.capture["accepted"] = True
+      self.capture["bump"] = list(bump)
+      self.capture["gas_time"] = self.capture["post"][-1]["t"] if self.capture["post"] else None
 
   @staticmethod
   def _event_path() -> Path | None:
@@ -75,36 +80,49 @@ class SpeedBumps:
       return None
 
   def _finish_event_log(self) -> None:
-    if self.pending_event is None or len(self.pending_event["post"]) < 100:
+    if self.capture is None or len(self.capture["post"]) < 200:
       return
     path = self._event_path()
     if path is not None:
       try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        event = {"bump": self.pending_event["bump"], "samples": self.pending_event["samples"] + self.pending_event["post"]}
-        with path.open("a") as file:
-          file.write(json.dumps(event, separators=(",", ":")) + "\n")
+        event = {
+          "accepted": self.capture["accepted"],
+          "reason": "accepted" if self.capture["accepted"] else self.rejection_reason,
+          "bump": self.capture.get("bump"),
+          "brake_time": self.capture["brake_time"],
+          "jolt_time": self.capture.get("jolt_time"),
+          "gas_time": self.capture.get("gas_time"),
+          "samples": self.capture["pre"] + self.capture["post"],
+        }
+        path.write_text(json.dumps(event, separators=(",", ":")) + "\n")
       except OSError:
         pass
-    self.pending_event = None
+    self.capture = None
 
   def learn(self, t, place, speed, brake, gas, z):
     if not 0.8 <= speed <= 14:
+      self.rejection_reason = "speed_out_of_range"
       self.reset_learning()
       return
     if brake and self.first is None:
       self.braked = t
     if self.first is None:
       if gas:
+        self.rejection_reason = "accelerator_before_bump"
         self.reset_learning()
       elif t - self.braked < 6 and abs(z) >= 1.4:
         self.first = Bump(place.latitude, place.longitude, place.bearingDeg, speed)
         self.jolt = t
+        self.rejection_reason = "awaiting_accelerator"
+        if self.capture is not None:
+          self.capture["jolt_time"] = t
       else:
         return
     if self.first is None:
       return
     if t - self.jolt > 5 or not aligned(place, self.first):
+      self.rejection_reason = "bump_timeout_or_direction_changed"
       self.reset_learning()
       return
     if self.jolt == t or (abs(z) >= 0.65 and t - self.last_jolt < 0.8):
@@ -114,6 +132,9 @@ class SpeedBumps:
       self.speeds.append(speed)
     if gas and not self.was_gas and not brake and t > self.jolt and self.low < -0.65 and self.high > 0.65:
       self.gas_after = True
+      self.rejection_reason = "settling_after_accelerator"
+      if self.capture is not None:
+        self.capture["gas_time"] = t
     self.was_gas = gas
     if self.gas_after and t - self.last_jolt >= 0.8:
       self.save(self.first._replace(speed=median(self.speeds)))
@@ -157,6 +178,8 @@ class SpeedBumps:
     if not self.enabled:
       self.last = self.active = None
       self.reset_learning()
+      self.capture = None
+      self.recording_samples.clear()
       return None
     if self.bumps is None:
       self.bumps = []
@@ -180,6 +203,7 @@ class SpeedBumps:
             0 <= place.bearingAccuracyDeg <= 30 and a.valid and r.valid and
             all(map(math.isfinite, (cs.vEgo, place.latitude, place.longitude, place.bearingDeg, a.x, a.y, a.z, r.x, r.y)))):
       self.last = self.active = None
+      self.rejection_reason = "invalid_motion_or_gps"
       self.reset_learning()
       return None
     if self.last is None or not 0 < t - self.last < 0.25:
@@ -189,15 +213,30 @@ class SpeedBumps:
     # Project device acceleration onto the vertical NED axis using device roll and pitch.
     z = -math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)
     if self.params.get_bool("SpeedBumpLogRecording"):
-      self.samples.append({"t": t, "lat": place.latitude, "lon": place.longitude, "heading": place.bearingDeg,
+      raw = [None, None, None]
+      try:
+        raw = list(sm["accelerometer"].accelerometer.acceleration.v)[:3]
+      except (KeyError, AttributeError, TypeError):
+        pass
+      sample = {"t": t, "lat": place.latitude, "lon": place.longitude, "heading": place.bearingDeg,
                            "speed": cs.vEgo, "brake": cs.brakePressed, "gas": cs.gasPressed,
-                           "ax": a.x, "ay": a.y, "az": a.z, "roll": r.x, "pitch": r.y, "vertical": z})
-      self.samples = self.samples[-200:]
-      if self.pending_event is not None:
-        self.pending_event["post"].append(self.samples[-1])
+                           "gps_accuracy": place.horizontalAccuracy, "bearing_accuracy": place.bearingAccuracyDeg,
+                           "raw_ax": raw[0], "raw_ay": raw[1], "raw_az": raw[2],
+                           "ax": a.x, "ay": a.y, "az": a.z, "roll": r.x, "pitch": r.y, "vertical": z}
+      self.recording_samples.append(sample)
+      self.recording_samples = self.recording_samples[-200:]
+      if cs.brakePressed and not self.was_brake and cs.vEgo >= 0.8:
+        self.rejection_reason = "brake_candidate"
+        self.capture = {"pre": list(self.recording_samples), "post": [], "accepted": False,
+                        "bump": None, "brake_time": t, "jolt_time": None, "gas_time": None}
+      if self.capture is not None:
+        self.capture["post"].append(sample)
         self._finish_event_log()
     else:
       self.samples.clear()
+      self.recording_samples.clear()
+      self.capture = None
+    self.was_brake = cs.brakePressed
     self.learn(t, place, cs.vEgo, cs.brakePressed, cs.gasPressed, z)
     cap = self.approach(t, place, cs.vEgo, z)
     if self.active != self.displayed:

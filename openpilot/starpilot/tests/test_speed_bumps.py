@@ -19,10 +19,12 @@ class Drive:
     self.car = NS(vEgo=4., brakePressed=False, gasPressed=False, gearShifter="drive")
     self.place = NS(latitude=40., longitude=10., bearingDeg=0., fused=True, gpsOK=True, horizontalAccuracy=2., bearingAccuracyDeg=3.)
     self.motion = NS(accelerationDevice=NS(x=0., y=0., z=0., valid=True), orientationNED=NS(x=0., y=0., valid=True))
+    self.raw = NS(acceleration=NS(v=[0., 0., 0.]))
 
     class Messages(dict):
       pass
-    self.sm = Messages(carState=self.car, gpsLocationSP=self.place, deviceMotion=self.motion)
+    self.sm = Messages(carState=self.car, gpsLocationSP=self.place, deviceMotion=self.motion,
+                       accelerometer=NS(accelerometer=self.raw))
     self.sm.alive = self.sm.valid = dict.fromkeys(self.sm, True)
     self.t = 0.
 
@@ -30,6 +32,7 @@ class Drive:
     self.place.latitude = 40 + north / 111195
     self.car.vEgo, self.car.brakePressed, self.car.gasPressed = speed, brake, gas
     self.motion.accelerationDevice.z = z
+    self.raw.acceleration.v[2] = z + 9.8
     self.t += 0.05
     return self.assist.update(self.sm, self.t)
 
@@ -98,13 +101,32 @@ def test_recording_saves_the_candidate_window_to_the_current_segment(tmp_path, m
   d = Drive()
   d.params["SpeedBumpLogRecording"] = True
   d.learn()
-  for _ in range(100):
+  for _ in range(200):
     d.tick(1.)
 
   event_file = next((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
   event = event_file.read_text().strip()
   assert '"bump":[40.0,10.0,0.0,4.0]' in event
+  assert '"accepted":true' in event
+  assert '"raw_az"' in event and '"gps_accuracy"' in event
   assert event.count('"vertical"') >= 100
+
+
+def test_recording_keeps_a_rejected_brake_candidate(tmp_path, monkeypatch):
+  recording = types.ModuleType("openpilot.starpilot.spot_monitor.recording")
+  recording.exports_root = lambda: tmp_path / "vasm_recordings"
+  monkeypatch.setitem(sys.modules, "openpilot.starpilot.spot_monitor.recording", recording)
+
+  d = Drive()
+  d.params["SpeedBumpLogRecording"] = True
+  d.tick(-5, brake=True)
+  for _ in range(200):
+    d.tick(1.)
+
+  event_file = next((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
+  event = event_file.read_text()
+  assert '"accepted":false' in event
+  assert '"reason":"no_bump_jolt_or_invalid"' not in event
 
 
 def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():
