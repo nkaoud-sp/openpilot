@@ -17,12 +17,12 @@ class Messages(dict):
 def screen(monkeypatch):
   """What is written, and the state behind it."""
   written, now = [], [100.0]
-  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(displayId="sign", limitKph=0, remembered=False)), is_metric=True, speed_limit_mode=Mode.off)
+  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(displayId="sign", dismissedId="", limitKph=0, remembered=False)), is_metric=True, speed_limit_mode=Mode.off)
   monkeypatch.setattr(speed_sign, "ui_state", state)
   monkeypatch.setattr(speed_sign, "time", SimpleNamespace(monotonic=lambda: now[0]))
   monkeypatch.setattr(speed_sign, "gui_app", SimpleNamespace(font=lambda _weight: None, target_fps=20))
   monkeypatch.setattr(speed_sign, "measure_text_cached", lambda _font, text, size: rl.Vector2(len(text) * size / 2, size))
-  for name in ("draw_circle_v", "draw_ring"):
+  for name in ("draw_circle_v", "draw_ring", "draw_rectangle_rounded"):
     monkeypatch.setattr(speed_sign.rl, name, lambda *_: None)
   monkeypatch.setattr(speed_sign.rl, "draw_text_ex", lambda _font, text, *_: written.append(text))
   renderer = speed_sign.SpeedSignRenderer()
@@ -78,3 +78,16 @@ def test_touch_only_forgets_the_drawn_circle(screen):
   assert screen.show(80) == []
   screen.state.sm["speedSignState"].displayId = "next"
   assert screen.show(80) == ["80"]
+
+
+def test_deleted_notice_lasts_two_seconds_from_reader_acknowledgment(screen):
+  screen.state.params = SimpleNamespace(put=lambda *_: None)
+  screen.show(80)
+  assert screen.renderer.dismiss_at(screen.renderer.centre)
+  assert screen.show(0) == []
+  screen.state.sm["speedSignState"].dismissedId = "sign"
+  assert screen.show(0) == ["Speed Limit Deleted"]
+  screen.now[0] = 101.99
+  assert screen.show(0) == ["Speed Limit Deleted"]
+  screen.now[0] = 102.0
+  assert screen.show(0) == []
