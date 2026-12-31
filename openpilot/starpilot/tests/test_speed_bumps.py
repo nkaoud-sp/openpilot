@@ -74,9 +74,9 @@ def test_approach_requires_direction_position_and_enabled_feature():
   d.place.longitude += 0.0003
   assert d.tick(-15.) is None
   d.place.longitude = 10.
-  d.place.gpsOK = False
+  d.place.horizontalAccuracy = 20.
   assert d.tick(-15.) is None
-  d.place.gpsOK = True
+  d.place.horizontalAccuracy = 2.
   assert d.tick(-10.) == 3.
   assert d.tick(21.) is None
   d.params["SpeedBumpAssist"] = False
@@ -91,6 +91,9 @@ def test_recording_saves_the_candidate_window_to_the_current_segment(tmp_path, m
   hardware = types.ModuleType("openpilot.common.hardware.hw")
   hardware.Paths = NS(log_root=lambda: str(realdata))
   monkeypatch.setitem(sys.modules, "openpilot.common.hardware.hw", hardware)
+  recording = types.ModuleType("openpilot.starpilot.spot_monitor.recording")
+  recording.exports_root = lambda: tmp_path / "vasm_recordings"
+  monkeypatch.setitem(sys.modules, "openpilot.starpilot.spot_monitor.recording", recording)
 
   d = Drive()
   d.params["SpeedBumpLogRecording"] = True
@@ -98,8 +101,7 @@ def test_recording_saves_the_candidate_window_to_the_current_segment(tmp_path, m
   for _ in range(100):
     d.tick(1.)
 
-  event_file = segment / "speed_bump_events.jsonl"
-  assert event_file.exists()
+  event_file = next((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
   event = event_file.read_text().strip()
   assert '"bump":[40.0,10.0,0.0,4.0]' in event
   assert event.count('"vertical"') >= 100

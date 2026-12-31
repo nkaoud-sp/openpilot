@@ -68,13 +68,9 @@ class SpeedBumps:
 
   @staticmethod
   def _event_path() -> Path | None:
-    from openpilot.common.hardware.hw import Paths
-
-    root = Path(Paths.log_root().rstrip("/"))
     try:
-      segments = [segment for route in root.iterdir() if route.is_dir()
-                  for segment in route.iterdir() if segment.is_dir() and segment.name.rpartition("--")[2].isdigit()]
-      return max(segments, key=lambda path: path.stat().st_mtime) / "speed_bump_events.jsonl" if segments else None
+      from openpilot.starpilot.spot_monitor.recording import exports_root
+      return Path(exports_root()) / "speed_bump_events" / f"speed_bump_{uuid.uuid4().hex}.json"
     except OSError:
       return None
 
@@ -180,8 +176,8 @@ class SpeedBumps:
     cs, place, motion = sm["carState"], sm["gpsLocationSP"], sm["deviceMotion"]
     a, r = motion.accelerationDevice, motion.orientationNED
     valid = all(sm.valid[s] and sm.alive[s] for s in ("carState", "deviceMotion", "gpsLocationSP"))
-    if not (valid and cs.gearShifter not in ("reverse", "park", "neutral") and place.fused and place.gpsOK and 0 < place.horizontalAccuracy <= 5 and
-            0 <= place.bearingAccuracyDeg <= 15 and a.valid and r.valid and
+    if not (valid and cs.gearShifter not in ("reverse", "park", "neutral") and place.fused and 0 < place.horizontalAccuracy <= 15 and
+            0 <= place.bearingAccuracyDeg <= 30 and a.valid and r.valid and
             all(map(math.isfinite, (cs.vEgo, place.latitude, place.longitude, place.bearingDeg, a.x, a.y, a.z, r.x, r.y)))):
       self.last = self.active = None
       self.reset_learning()
