@@ -8,7 +8,8 @@ from openpilot.common.constants import CV
 
 KEY = "SpeedSignMaxSpeed"
 READING_KEY = "ReadSpeedSigns"  # Without the reader the last sign would stay for good.
-OVER_KPH = 5
+OFFSET_KEY = "SpeedSignOffsetKph"
+MIN_OFFSET_KPH, MAX_OFFSET_KPH = -10, 10
 UNSET = 255.0  # m/s: nothing to hold us below.
 MOST_DROP = 0.5  # A limit under half our speed is ignored: more likely misread, or meant for an exit.
 SETTLED_SECONDS = 2.0  # A set speed raised after this long, while a sign holds us below it, means: ignore that sign.
@@ -27,7 +28,6 @@ class SignMaxSpeed:
   def _reset(self) -> None:
     self.dismissed_id = ""
     self.signs: int | None = None  # Read so far, as counted by the reader.
-    self.target = 0.0  # m/s: where the last sign puts the max speed, 0 for nowhere.
     self.limit = 0  # km/h: of that sign.
     self.ignored = 0  # km/h: the limit the driver chose to pass. It does not come back from memory a moment later.
     self._new_engagement()
@@ -42,7 +42,7 @@ class SignMaxSpeed:
     if state.dismissedId != self.dismissed_id:
       self.dismissed_id = state.dismissedId
       if self.limit == state.dismissedKph:
-        self.limit, self.target = 0, 0.0
+        self.limit = 0
     new = state.steadySigns != self.signs if self.signs is not None else state.limitKph == state.steadyKph and not state.remembered
     self.signs = state.steadySigns
     if new and state.steadyKph:
@@ -54,12 +54,15 @@ class SignMaxSpeed:
 
   def _follow(self, limit: int, v_ego: float) -> None:
     if limit * CV.KPH_TO_MS >= MOST_DROP * v_ego:
-      self.limit, self.target = limit, (limit + OVER_KPH) * CV.KPH_TO_MS
+      self.limit = limit
 
   def update(self, sm, engaged: bool, v_ego: float) -> float:
     """The speed to stay below in m/s, or UNSET."""
     if self.frame % PARAM_FRAMES == 0:
       self.on = self.available and self.params.get_bool(READING_KEY) and self.params.get_bool(KEY)
+      if self.on:
+        offset = self.params.get(OFFSET_KEY, return_default=True)
+        self.offset_kph = max(MIN_OFFSET_KPH, min(offset, MAX_OFFSET_KPH))
     self.frame += 1
     if not self.on:
       self._reset()
@@ -71,17 +74,19 @@ class SignMaxSpeed:
     if not engaged or not 0 < set_kph < V_CRUISE_UNSET:
       self._new_engagement()
       return UNSET
+    target = (self.limit + self.offset_kph) * CV.KPH_TO_MS if self.limit else 0.0
     set_speed = set_kph * CV.KPH_TO_MS
     self.settled += self.dt
     if self.set_speed is not None and round(set_kph) != round(self.set_speed * CV.MS_TO_KPH):
-      if set_speed > self.set_speed > self.target > 0 and self.settled >= SETTLED_SECONDS:
-        self.ignored, self.target = self.limit, 0.0  # Until the next sign, or a different remembered limit.
+      if set_speed > self.set_speed > target > 0 and self.settled >= SETTLED_SECONDS:
+        self.ignored, self.limit = self.limit, 0
+        target = 0.0  # Until the next sign, or a different remembered limit.
       self.settled = 0.0
     self.set_speed = set_speed
 
     # Without a newer sign the last one stays, also after a turn: the set speed may be far too fast for the new road.
     # Slowing down is gentle: the planner's cruise control brakes with at most 0.5 m/s^2.
-    self.now = self.target
+    self.now = target
     return self.now or UNSET
 
 

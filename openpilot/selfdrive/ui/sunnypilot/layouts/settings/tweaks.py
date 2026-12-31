@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.dynam
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.launch_assist_settings import LaunchAssistSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.tweaks_sub_layouts.park_assist_settings import ParkAssistSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.starpilot.sign_reader.max_speed import KEY as SIGN_MAX_KEY
+from openpilot.starpilot.sign_reader.max_speed import KEY as SIGN_MAX_KEY, MAX_OFFSET_KPH, MIN_OFFSET_KPH, OFFSET_KEY
 from openpilot.starpilot.sign_reader.memory import saved_limits
 from openpilot.starpilot.sign_reader.runtime import KEY as SPEED_SIGNS_KEY
 from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
@@ -25,7 +25,7 @@ from openpilot.starpilot.spot_monitor.display import (confidence_shown, debug_sh
 from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp, simple_button_item_sp, toggle_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp, option_item_sp, simple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -156,13 +156,22 @@ class TweaksLayout(Widget):
     )
     self._sign_max_speed = toggle_item_sp(
       title=lambda: tr("Use Speed Signs as Max Speed (Test)"),
-      description=lambda: tr("Drive at most 5 km/h over the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
+      description=lambda: tr("Apply the selected offset to the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
                             "upper limit, so set it higher than the limits you expect. Raise it with the cruise button to ignore the current sign " +
                             "until the next one. Saved limits count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
                             "sign: watch your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
       param=SIGN_MAX_KEY,
       enabled=self._sign_max_available,
       child=True,
+    )
+    self._sign_offset = option_item_sp(
+      title=lambda: tr("Speed Sign Offset"),
+      param=OFFSET_KEY,
+      description=lambda: tr("Add this amount to a detected or remembered limit. Choose 0 for the posted speed."),
+      min_value=MIN_OFFSET_KPH, max_value=MAX_OFFSET_KPH,
+      label_callback=lambda value: f"{value:+d} km/h" if value else "0 km/h",
+      enabled=lambda: self._sign_max_available() and self._sign_max_speed.action_item.get_state(),
+      inline=True,
     )
     self._forget_limits_button = button_item_sp(
       title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
@@ -235,6 +244,7 @@ class TweaksLayout(Widget):
       self._vasm_show_feeds,
       self._speed_signs,
       self._sign_max_speed,
+      self._sign_offset,
       self._forget_limits_button,
       self._use_c4_ui,
       self._auto_lock_button,

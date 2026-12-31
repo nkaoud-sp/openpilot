@@ -32,10 +32,10 @@ loops of `small_net.cc` were rewritten; the recordings tell how long each look t
 
 ## As max speed
 
-`max_speed.py`, run by the longitudinal planner, holds openpilot at 5 km/h over the last sign. The driver's set speed stays the upper limit,
+`max_speed.py`, run by the longitudinal planner, applies the Speed Sign Offset to the last sign (default +5 km/h). The driver's set speed stays the upper limit,
 and the MAX on the screen shows the lower of the two. Signs read clearly in this drive count, and remembered limits. A limit under
 half our speed is ignored. The last sign stays until the next one, also after a turn, since the set speed may be too fast there. Raising
-the set speed while a sign holds us below it ignores that sign until the next, or until a different remembered limit. Braking is the cruise control's own, at most 0.5 m/s².
+the set speed while a sign holds us below it ignores that sign until the next, or until a different remembered limit. Braking is the cruise control's own, at most 0.5 m/sÂ².
 
 ## What it does not know
 

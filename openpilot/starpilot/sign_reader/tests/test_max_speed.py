@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from openpilot.starpilot.sign_reader.limit import SpeedLimit
-from openpilot.starpilot.sign_reader.max_speed import KEY, READING_KEY, UNSET, SignMaxSpeed, shown_max_kph
+from openpilot.starpilot.sign_reader.max_speed import KEY, OFFSET_KEY, READING_KEY, UNSET, SignMaxSpeed, shown_max_kph
 from openpilot.starpilot.sign_reader.network import Sighting
 
 DT = 0.05
@@ -19,8 +19,8 @@ class Drive:
   def __init__(self, on=True, available=True):
     self.sign = SimpleNamespace(dismissedId="", dismissedKph=0, limitKph=0, steadyKph=0, steadySigns=0, remembered=False)
     self.sm = Messages(speedSignState=self.sign, carState=SimpleNamespace(vCruise=120.0))
-    self.settings = {KEY: on, READING_KEY: True}
-    self.max = SignMaxSpeed(SimpleNamespace(get_bool=self.settings.__getitem__), available, DT)
+    self.settings = {OFFSET_KEY: 5, KEY: on, READING_KEY: True}
+    self.max = SignMaxSpeed(SimpleNamespace(get_bool=self.settings.__getitem__, get=lambda key, **_: self.settings[key]), available, DT)
 
   def __call__(self, set_kph=None, speed=100.0, seconds=0.5, engaged=True):
     """The max speed after a while in km/h, 0 for none."""
@@ -205,3 +205,13 @@ def test_dismissed_limit_releases_cap_and_next_sign_can_restore_it(drive):
   assert drive() == 0
   drive.pass_sign(80)
   assert drive() == 85
+
+
+@pytest.mark.parametrize("remembered", [False, True])
+def test_changing_offset_updates_an_active_cap(drive, remembered):
+  drive.pass_sign(80)
+  drive.sign.remembered = remembered
+  assert drive() == 85
+  for offset, expected in [(0, 80), (-3, 77), (8, 88), (99, 90), (-99, 70)]:
+    drive.settings[OFFSET_KEY] = offset
+    assert drive(seconds=1.1) == expected

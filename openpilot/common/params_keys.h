@@ -276,7 +276,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Unset runs V-ASM's per-window models.
     {"DismissSpeedSign", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | DONT_LOG, STRING}},
     {"ReadSpeedSigns", {PERSISTENT | DONT_LOG, BOOL}},  // starpilot/sign_reader.
-    {"SpeedSignMaxSpeed", {PERSISTENT | DONT_LOG, BOOL}},  // The last sign + 5 km/h as max speed.
+    {"SpeedSignMaxSpeed", {PERSISTENT | DONT_LOG, BOOL}},  // Apply the sign-based cruise cap.
+    {"SpeedSignOffsetKph", {PERSISTENT | BACKUP, INT, "5"}},
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},
