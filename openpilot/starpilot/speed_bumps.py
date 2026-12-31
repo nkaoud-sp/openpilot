@@ -1,5 +1,6 @@
 """Learn directional bump locations from manual crossings and supply a cruise ceiling on later passes."""
 import math
+import uuid
 from statistics import median
 from typing import NamedTuple
 
@@ -30,6 +31,8 @@ class SpeedBumps:
     self.next_poll = 0.
     self.last = None
     self.active = self.passed = None
+    self.display_id = self.deleted_id = ""
+    self.displayed = None
     self.last_motion = None
     self.crossing = False
     self.reset_learning()
@@ -48,6 +51,8 @@ class SpeedBumps:
         north = (old.lat - bump.lat) * 111195
         east = (old.lon - bump.lon) * 111195 * math.cos(math.radians(bump.lat))
         if math.hypot(north, east) <= 10:
+          if old.speed == 0:  # A deleted bump stays muted in this direction.
+            return
           self.bumps[i] = bump
           break
     else:
@@ -93,7 +98,7 @@ class SpeedBumps:
     if self.active is None:
       nearest = math.inf
       for bump in self.bumps:
-        if bump == self.passed or not aligned(place, bump):
+        if bump.speed == 0 or bump == self.passed or not aligned(place, bump):
           continue
         ahead, across = offsets(place, bump)
         lookahead = min(350, max(25, 3 * speed + max(0., speed**2 - bump.speed**2) / 0.8))
@@ -132,8 +137,15 @@ class SpeedBumps:
       for row in saved[-512:] if isinstance(saved, list) else ():
         if isinstance(row, list) and len(row) == 4 and all(type(v) in (float, int) and math.isfinite(v) for v in row):
           b = Bump(*row)
-          if abs(b.lat) <= 90 and abs(b.lon) <= 180 and 0 <= b.heading <= 360 and 0.8 <= b.speed <= 14:
+          if abs(b.lat) <= 90 and abs(b.lon) <= 180 and 0 <= b.heading <= 360 and (b.speed == 0 or 0.8 <= b.speed <= 14):
             self.bumps.append(b)
+    if self.display_id and self.params.get("DismissSpeedBump") == self.display_id and self.displayed in self.bumps:
+      index = self.bumps.index(self.displayed)
+      self.bumps[index] = self.displayed._replace(speed=0.)
+      self.params.put("LearnedSpeedBumps", list(map(list, self.bumps)))
+      self.deleted_id, self.display_id = self.display_id, ""
+      self.active = self.displayed = None
+      self.reset_learning()
     cs, place, motion = sm["carState"], sm["gpsLocationSP"], sm["deviceMotion"]
     a, r = motion.accelerationDevice, motion.orientationNED
     valid = all(sm.valid[s] and sm.alive[s] for s in ("carState", "deviceMotion", "gpsLocationSP"))
@@ -151,5 +163,8 @@ class SpeedBumps:
     z = -math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)
     self.learn(t, place, cs.vEgo, cs.brakePressed, cs.gasPressed, z)
     cap = self.approach(t, place, cs.vEgo, z)
+    if self.active != self.displayed:
+      self.displayed = self.active
+      self.display_id = uuid.uuid4().hex if self.active else ""
     self.visible = cap is not None
     return cap

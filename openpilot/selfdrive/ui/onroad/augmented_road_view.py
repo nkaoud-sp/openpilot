@@ -104,7 +104,7 @@ class AugmentedRoadView(CameraView, AugmentedRoadViewSP):
     self._draw_border(rect)
 
   def _handle_mouse_press(self, pos):
-    if gui_app.sunnypilot_ui() and self._hud_renderer.speed_sign_renderer.dismiss_at(pos):
+    if gui_app.sunnypilot_ui() and (self._hud_renderer.dismiss_bump_at(pos) or self._hud_renderer.speed_sign_renderer.dismiss_at(pos)):
       return
     if self._click_callback is not None:
       self._click_callback()

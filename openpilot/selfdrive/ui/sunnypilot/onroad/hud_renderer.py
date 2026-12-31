@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import time
+
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
@@ -23,7 +25,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAle
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -37,6 +39,9 @@ class HudRendererSP(HudRenderer):
     self.road_name_renderer = RoadNameRenderer()
     self.rocket_fuel = RocketFuel()
     self.speed_limit_renderer = SpeedLimitRenderer()
+    self.bump_hit = None
+    self.pending_bump = ""
+    self.bump_notice_until = 0.0
     self.speed_sign_renderer = SpeedSignRenderer()
     self.smart_cruise_control_renderer = SmartCruiseControlRenderer()
     self.long_assist_indicators_renderer = LongAssistIndicatorsRenderer()
@@ -148,6 +153,42 @@ class HudRendererSP(HudRenderer):
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     self.speed_renderer.render(rect)
 
+  def dismiss_bump_at(self, pos) -> bool:
+    if self.bump_hit is None:
+      return False
+    x, y, bump_id = self.bump_hit
+    if abs(pos.x - x) + abs(pos.y - y) > 60:
+      return False
+    ui_state.params.put("DismissSpeedBump", bump_id)
+    self.pending_bump = bump_id
+    self.bump_hit = None
+    return True
+
+  def _draw_bump(self, rect):
+    self.bump_hit = None
+    sm = ui_state.sm
+    plan = sm["longitudinalPlanSP"]
+    fresh = sm.alive["longitudinalPlanSP"] and sm.valid["longitudinalPlanSP"]
+    now = time.monotonic()
+    if fresh and self.pending_bump and plan.deletedSpeedBumpId == self.pending_bump:
+      self.pending_bump = ""
+      self.bump_notice_until = now + 2
+    x, y = int(rect.x + rect.width - 130), int(rect.y + 140)
+    if now < self.bump_notice_until:
+      text, size = "Speed Bump Deleted", 28
+      font = gui_app.font(FontWeight.BOLD)
+      space = measure_text_cached(font, text, size)
+      pill = rl.Rectangle(min(x - space.x / 2 - 16, rect.x + rect.width - space.x - 40), y + 68, space.x + 32, space.y + 16)
+      rl.draw_rectangle_rounded(pill, 1.0, 12, rl.Color(180, 24, 24, 255))
+      rl.draw_text_ex(font, text, rl.Vector2(pill.x + 16, pill.y + 8), size, 0, rl.WHITE)
+    if fresh and plan.speedBumpAhead and plan.speedBumpId and plan.speedBumpId != self.pending_bump:
+      self.bump_hit = (x, y, plan.speedBumpId)
+      rl.draw_poly(rl.Vector2(x, y), 4, 60, 0, rl.BLACK)
+      rl.draw_poly(rl.Vector2(x, y), 4, 55, 0, rl.Color(255, 199, 40, 255))
+      rl.draw_ellipse(x, y + 8, 22, 13, rl.BLACK)
+      rl.draw_rectangle(x - 34, y + 8, 68, 6, rl.BLACK)
+      rl.draw_rectangle(x - 23, y + 14, 46, 9, rl.Color(255, 199, 40, 255))
+
   def _render(self, rect: rl.Rectangle) -> None:
     super()._render(rect)
 
@@ -161,15 +202,7 @@ class HudRendererSP(HudRenderer):
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
     self.speed_sign_renderer.render(rect)
-    sm = ui_state.sm
-    if sm.alive["longitudinalPlanSP"] and sm.valid["longitudinalPlanSP"] and sm["longitudinalPlanSP"].speedBumpAhead:
-      # Yellow diamond with a road hump, near the upper right of the road view.
-      x, y = int(rect.x + rect.width - 130), int(rect.y + 140)
-      rl.draw_poly(rl.Vector2(x, y), 4, 60, 0, rl.BLACK)
-      rl.draw_poly(rl.Vector2(x, y), 4, 55, 0, rl.Color(255, 199, 40, 255))
-      rl.draw_ellipse(x, y + 8, 22, 13, rl.BLACK)
-      rl.draw_rectangle(x - 34, y + 8, 68, 6, rl.BLACK)
-      rl.draw_rectangle(x - 23, y + 14, 46, 9, rl.Color(255, 199, 40, 255))
+    self._draw_bump(rect)
     self.smart_cruise_control_renderer.render(rect)
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)

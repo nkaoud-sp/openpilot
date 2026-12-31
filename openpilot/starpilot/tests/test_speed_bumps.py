@@ -80,3 +80,22 @@ def test_approach_requires_direction_position_and_enabled_feature():
   d.params["SpeedBumpAssist"] = False
   d.t += 2
   assert d.tick(-25.) is None
+
+
+def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():
+  d = Drive()
+  bump = Bump(40., 10., 0., 3.)
+  other_way = bump._replace(heading=180.)
+  d.params["LearnedSpeedBumps"] = [list(bump), list(other_way)]
+  assert d.tick(-8.) == 3
+  shown = d.assist.display_id
+  d.params["DismissSpeedBump"] = "previous approach"
+  assert d.tick(-7.) == 3
+  d.params["DismissSpeedBump"] = shown
+  assert d.tick(-6.) is None
+  assert d.assist.deleted_id == shown
+  d.assist = SpeedBumps(d.params)
+  d.learn()
+  assert d.tick(-7.) is None
+  d.place.bearingDeg = 180.
+  assert d.tick(7.) == 3

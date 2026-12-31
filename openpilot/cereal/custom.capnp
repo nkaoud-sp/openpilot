@@ -209,6 +209,8 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   launchAssistActive @8 :Bool;
   haltAssistActive @9 :Bool;
   speedBumpAhead @11 :Bool;
+  speedBumpId @12 :Text;
+  deletedSpeedBumpId @13 :Text;
   speedSignMax @10 :Float32;  # m/s: the max speed by the last speed limit sign, 0 when none applies or it is switched off.
 
   deprecated :group {

@@ -129,6 +129,8 @@ class LongitudinalPlannerSP:
     longitudinalPlanSP.launchAssistActive = bool(self.launch_assist_indicator)
     longitudinalPlanSP.haltAssistActive = bool(self.halt_assist_indicator)
 
+    longitudinalPlanSP.speedBumpId = self.speed_bumps.display_id if self.speed_bumps.visible else ""
+    longitudinalPlanSP.deletedSpeedBumpId = self.speed_bumps.deleted_id
     longitudinalPlanSP.speedBumpAhead = self.speed_bumps.visible
     longitudinalPlanSP.speedSignMax = float(self.sign_max.now)
 
