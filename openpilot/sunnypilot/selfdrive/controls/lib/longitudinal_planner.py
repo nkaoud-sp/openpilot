@@ -20,6 +20,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.starpilot.sign_reader.max_speed import SignMaxSpeed
+from openpilot.starpilot.speed_bumps import SpeedBumps
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
@@ -41,6 +42,7 @@ class LongitudinalPlannerSP:
     self.scc = SmartCruiseControl()
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP, CP_SP)
+    self.speed_bumps = SpeedBumps(Params())
     self.sign_max = SignMaxSpeed(Params(), CP.openpilotLongitudinalControl or not CP_SP.pcmCruiseSpeed, DT_MDL)
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
@@ -94,6 +96,10 @@ class LongitudinalPlannerSP:
       LongitudinalPlanSource.speedSign: (v_sign, a_ego),
     }
 
+    bump_cap = self.speed_bumps.update(sm, sm.logMonoTime["modelV2"] * 1e-9)
+    if bump_cap is not None and self.openpilot_longitudinal and sm["carControl"].longActive and not (CS.brakePressed or CS.gasPressed or long_override):
+      targets[LongitudinalPlanSource.speedBump] = (bump_cap, a_ego)
+
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
     return self.output_v_target, self.output_a_target
@@ -123,6 +129,7 @@ class LongitudinalPlannerSP:
     longitudinalPlanSP.launchAssistActive = bool(self.launch_assist_indicator)
     longitudinalPlanSP.haltAssistActive = bool(self.halt_assist_indicator)
 
+    longitudinalPlanSP.speedBumpAhead = self.speed_bumps.visible
     longitudinalPlanSP.speedSignMax = float(self.sign_max.now)
 
     # Smart Cruise Control

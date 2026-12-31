@@ -161,6 +161,15 @@ class HudRendererSP(HudRenderer):
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
     self.speed_sign_renderer.render(rect)
+    sm = ui_state.sm
+    if sm.alive["longitudinalPlanSP"] and sm.valid["longitudinalPlanSP"] and sm["longitudinalPlanSP"].speedBumpAhead:
+      # Yellow diamond with a road hump, near the upper right of the road view.
+      x, y = int(rect.x + rect.width - 130), int(rect.y + 140)
+      rl.draw_poly(rl.Vector2(x, y), 4, 60, 0, rl.BLACK)
+      rl.draw_poly(rl.Vector2(x, y), 4, 55, 0, rl.Color(255, 199, 40, 255))
+      rl.draw_ellipse(x, y + 8, 22, 13, rl.BLACK)
+      rl.draw_rectangle(x - 34, y + 8, 68, 6, rl.BLACK)
+      rl.draw_rectangle(x - 23, y + 14, 46, 9, rl.Color(255, 199, 40, 255))
     self.smart_cruise_control_renderer.render(rect)
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)

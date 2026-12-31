@@ -208,6 +208,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   e2eAlerts @7 :E2eAlerts;
   launchAssistActive @8 :Bool;
   haltAssistActive @9 :Bool;
+  speedBumpAhead @11 :Bool;
   speedSignMax @10 :Float32;  # m/s: the max speed by the last speed limit sign, 0 when none applies or it is switched off.
 
   deprecated :group {
@@ -310,6 +311,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccMap @2;
     speedLimitAssist @3;
     speedSign @4;
+    speedBump @5;
   }
 
   struct E2eAlerts {

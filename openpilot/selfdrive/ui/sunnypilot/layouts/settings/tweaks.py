@@ -173,6 +173,12 @@ class TweaksLayout(Widget):
       enabled=lambda: self._sign_max_available() and self._sign_max_speed.action_item.get_state(),
       inline=True,
     )
+    self._speed_bumps = toggle_item_sp(
+      title=lambda: tr("Learn and Slow for Speed Bumps"),
+      description=lambda: tr("Learn a bump when you brake, cross it, and press the accelerator. Show a warning on later approaches "
+                             "in the same direction. With openpilot longitudinal control, slow toward your learned crossing speed."),
+      param="SpeedBumpAssist",
+    )
     self._forget_limits_button = button_item_sp(
       title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
       description=lambda: tr("Delete every speed limit saved from the signs, for example when a wrong one keeps coming back. " +
@@ -246,6 +252,7 @@ class TweaksLayout(Widget):
       self._sign_max_speed,
       self._sign_offset,
       self._forget_limits_button,
+      self._speed_bumps,
       self._use_c4_ui,
       self._auto_lock_button,
       self._lane_position_indicator,
