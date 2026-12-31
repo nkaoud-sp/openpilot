@@ -1,6 +1,7 @@
 """Learn directional bump locations from manual crossings and supply a cruise ceiling on later passes."""
 import math
 import json
+import logging
 from pathlib import Path
 import uuid
 from statistics import median
@@ -98,9 +99,11 @@ class SpeedBumps:
         "gas_time": self.capture.get("gas_time"),
         "samples": self.capture["pre"] + self.capture["post"],
       }
-      path.write_text(json.dumps(event, separators=(",", ":")) + "\n")
+      partial = path.with_suffix(".partial")
+      partial.write_text(json.dumps(event, separators=(",", ":"), allow_nan=False) + "\n")
+      partial.replace(path)
     except OSError:
-      pass
+      logging.exception("Could not write speed bump diagnostic %s", path)
 
   def _finish_event_log(self, force: bool = False) -> None:
     if self.capture is None or (not force and len(self.capture["post"]) < 200):
@@ -184,11 +187,12 @@ class SpeedBumps:
       self.enabled = self.params.get_bool("SpeedBumpAssist")
       self.recording_enabled = self.params.get_bool("SpeedBumpLogRecording")
       self.next_poll = t + 1
-    if not self.enabled:
+    if not self.enabled and not self.recording_enabled:
       self.last = self.active = None
       self.reset_learning()
       self.capture = None
       self.recording_samples.clear()
+      self.was_brake = False
       return None
     if self.bumps is None:
       self.bumps = []
@@ -207,38 +211,43 @@ class SpeedBumps:
       self.reset_learning()
     cs, place, motion = sm["carState"], sm["gpsLocationSP"], sm["deviceMotion"]
     a, r = motion.accelerationDevice, motion.orientationNED
-    valid = all(sm.valid[s] and sm.alive[s] for s in ("carState", "deviceMotion", "gpsLocationSP"))
-    if not (valid and cs.gearShifter not in ("reverse", "park", "neutral") and place.fused and 0 < place.horizontalAccuracy <= 15 and
-            0 <= place.bearingAccuracyDeg <= 20 and a.valid and r.valid and
-            all(map(math.isfinite, (cs.vEgo, place.latitude, place.longitude, place.bearingDeg, a.x, a.y, a.z, r.x, r.y)))):
-      self.last = self.active = None
-      self.rejection_reason = "invalid_motion_or_gps"
-      self.reset_learning()
-      return None
-    if self.last is None or not 0 < t - self.last < 0.25:
-      self.active = None
-      self.reset_learning()
-    self.last = t
+    car_valid = sm.valid["carState"] and sm.alive["carState"] and math.isfinite(cs.vEgo)
+    motion_valid = (sm.valid["deviceMotion"] and sm.alive["deviceMotion"] and a.valid and r.valid and
+                    all(map(math.isfinite, (a.x, a.y, a.z, r.x, r.y))))
+    gps_valid = (sm.valid["gpsLocationSP"] and sm.alive["gpsLocationSP"] and place.fused and
+                 0 < place.horizontalAccuracy <= 15 and 0 <= place.bearingAccuracyDeg <= 20 and
+                 all(map(math.isfinite, (place.latitude, place.longitude, place.bearingDeg))))
+    reason = None
+    if not self.enabled:
+      reason = "assist_disabled"
+    elif not car_valid or cs.gearShifter in ("reverse", "park", "neutral"):
+      reason = "invalid_car_state_or_gear"
+    elif not gps_valid:
+      reason = "invalid_gps"
+    elif not motion_valid:
+      reason = "invalid_motion"
     # Project device acceleration onto the vertical NED axis using device roll and pitch.
-    z = -math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)
+    z = (-math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)) if motion_valid else None
     if self.recording_enabled:
       raw = [None, None, None]
-      try:
-        raw = list(sm["accelerometer"].accelerometer.acceleration.v)[:3]
-      except (KeyError, AttributeError, TypeError):
-        pass
+      if sm.valid["accelerometer"] and sm.alive["accelerometer"]:
+        vector = sm["accelerometer"].acceleration.v
+        if len(vector) == 3:
+          raw = list(vector)
       sample = {"t": t, "lat": place.latitude, "lon": place.longitude, "heading": place.bearingDeg,
                            "speed": cs.vEgo, "brake": cs.brakePressed, "gas": cs.gasPressed,
                            "gps_accuracy": place.horizontalAccuracy, "bearing_accuracy": place.bearingAccuracyDeg,
                            "raw_ax": raw[0], "raw_ay": raw[1], "raw_az": raw[2],
-                           "ax": a.x, "ay": a.y, "az": a.z, "roll": r.x, "pitch": r.y, "vertical": z}
+                           "ax": a.x, "ay": a.y, "az": a.z, "roll": r.x, "pitch": r.y, "vertical": z,
+                           "car_valid": car_valid, "gps_valid": gps_valid, "motion_valid": motion_valid, "gate": reason}
+      sample = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in sample.items()}
       self.recording_samples.append(sample)
       self.recording_samples = self.recording_samples[-200:]
-      if cs.brakePressed and not self.was_brake and cs.vEgo >= 0.8:
+      if car_valid and cs.brakePressed and not self.was_brake and cs.vEgo >= 0.8:
         if self.capture is not None:
           self.rejection_reason = "superseded_by_new_brake"
           self._finish_event_log(force=True)
-        self.rejection_reason = "brake_candidate"
+        self.rejection_reason = reason or "brake_candidate"
         self.capture = {"pre": list(self.recording_samples), "post": [], "accepted": False,
                         "bump": None, "brake_time": t, "jolt_time": None, "gas_time": None}
         self._write_event_log(complete=False)
@@ -249,7 +258,16 @@ class SpeedBumps:
       self.samples.clear()
       self.recording_samples.clear()
       self.capture = None
-    self.was_brake = cs.brakePressed
+    self.was_brake = self.recording_enabled and car_valid and cs.brakePressed
+    if reason:
+      self.last = self.active = None
+      self.rejection_reason = reason
+      self.reset_learning()
+      return None
+    if self.last is None or not 0 < t - self.last < 0.25:
+      self.active = None
+      self.reset_learning()
+    self.last = t
     self.learn(t, place, cs.vEgo, cs.brakePressed, cs.gasPressed, z)
     cap = self.approach(t, place, cs.vEgo, z)
     if self.active != self.displayed:

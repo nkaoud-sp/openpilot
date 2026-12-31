@@ -25,7 +25,7 @@ class Drive:
     class Messages(dict):
       pass
     self.sm = Messages(carState=self.car, gpsLocationSP=self.place, deviceMotion=self.motion,
-                       accelerometer=NS(accelerometer=self.raw))
+                       accelerometer=self.raw)
     self.sm.alive = self.sm.valid = dict.fromkeys(self.sm, True)
     self.t = 0.
 
@@ -150,6 +150,26 @@ def test_new_brake_flushes_an_open_capture_before_replacing_it(tmp_path, monkeyp
   assert len(files) == 2
   reasons = {json.loads(file.read_text())["reason"] for file in files}
   assert "superseded_by_new_brake" in reasons and "brake_candidate" in reasons
+
+
+@pytest.mark.parametrize("reason", ["invalid_gps", "invalid_motion", "assist_disabled"])
+def test_braking_with_detector_unavailable_still_records(tmp_path, monkeypatch, reason):
+  path = tmp_path / "event.json"
+  d = Drive()
+  monkeypatch.setattr(d.assist, "_event_path", lambda: path)
+  d.params["SpeedBumpLogRecording"] = True
+  d.params["SpeedBumpAssist"] = reason != "assist_disabled"
+  d.place.fused = reason != "invalid_gps"
+  if reason == "invalid_motion":
+    d.motion.orientationNED.y = float("inf")
+  assert d.tick(brake=True) is None
+  event = json.loads(path.read_text())
+  assert not event["complete"] and event["reason"] == reason
+  assert event["samples"][-1]["raw_az"] == pytest.approx(9.8)
+  for _ in range(200):
+    assert d.tick() is None
+  assert json.loads(path.read_text())["complete"]
+  assert "LearnedSpeedBumps" not in d.params
 
 
 def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():

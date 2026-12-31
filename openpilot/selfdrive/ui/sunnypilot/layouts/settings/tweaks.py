@@ -181,7 +181,8 @@ class TweaksLayout(Widget):
     )
     self._speed_bump_logs = toggle_item_sp(
       title=lambda: tr("Record Speed Bump Logs"),
-      description=lambda: tr("Save the motion, pedal, speed, and GPS data around learned bump candidates in the V-ASM export."),
+      description=lambda: tr("Save motion, pedal, speed, and GPS data when you brake while moving. Download the logs from "
+                             "speed_bump_events in the V-ASM portal. Recording also works with bump assist off."),
       param="SpeedBumpLogRecording",
       child=True,
     )
