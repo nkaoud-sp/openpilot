@@ -147,8 +147,9 @@ def test_new_brake_flushes_an_open_capture_before_replacing_it(tmp_path, monkeyp
     d.tick(1.)
   d.tick(2., brake=True)
   files = list((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
-  assert len(files) == 1
-  assert json.loads(files[0].read_text())["reason"] == "superseded_by_new_brake"
+  assert len(files) == 2
+  reasons = {json.loads(file.read_text())["reason"] for file in files}
+  assert "superseded_by_new_brake" in reasons and "brake_candidate" in reasons
 
 
 def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():

@@ -79,25 +79,33 @@ class SpeedBumps:
     except OSError:
       return None
 
+  def _write_event_log(self, complete: bool) -> None:
+    if self.capture is None:
+      return
+    path = self.capture.get("path") or self._event_path()
+    self.capture["path"] = path
+    if path is None:
+      return
+    try:
+      path.parent.mkdir(parents=True, exist_ok=True)
+      event = {
+        "complete": complete,
+        "accepted": self.capture["accepted"],
+        "reason": "accepted" if self.capture["accepted"] else self.rejection_reason,
+        "bump": self.capture.get("bump"),
+        "brake_time": self.capture["brake_time"],
+        "jolt_time": self.capture.get("jolt_time"),
+        "gas_time": self.capture.get("gas_time"),
+        "samples": self.capture["pre"] + self.capture["post"],
+      }
+      path.write_text(json.dumps(event, separators=(",", ":")) + "\n")
+    except OSError:
+      pass
+
   def _finish_event_log(self, force: bool = False) -> None:
     if self.capture is None or (not force and len(self.capture["post"]) < 200):
       return
-    path = self._event_path()
-    if path is not None:
-      try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        event = {
-          "accepted": self.capture["accepted"],
-          "reason": "accepted" if self.capture["accepted"] else self.rejection_reason,
-          "bump": self.capture.get("bump"),
-          "brake_time": self.capture["brake_time"],
-          "jolt_time": self.capture.get("jolt_time"),
-          "gas_time": self.capture.get("gas_time"),
-          "samples": self.capture["pre"] + self.capture["post"],
-        }
-        path.write_text(json.dumps(event, separators=(",", ":")) + "\n")
-      except OSError:
-        pass
+    self._write_event_log(complete=True)
     self.capture = None
 
   def learn(self, t, place, speed, brake, gas, z):
@@ -227,12 +235,13 @@ class SpeedBumps:
       self.recording_samples.append(sample)
       self.recording_samples = self.recording_samples[-200:]
       if cs.brakePressed and not self.was_brake and cs.vEgo >= 0.8:
-        self.rejection_reason = "brake_candidate"
         if self.capture is not None:
           self.rejection_reason = "superseded_by_new_brake"
           self._finish_event_log(force=True)
+        self.rejection_reason = "brake_candidate"
         self.capture = {"pre": list(self.recording_samples), "post": [], "accepted": False,
                         "bump": None, "brake_time": t, "jolt_time": None, "gas_time": None}
+        self._write_event_log(complete=False)
       if self.capture is not None:
         self.capture["post"].append(sample)
         self._finish_event_log()
