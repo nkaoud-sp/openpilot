@@ -1,9 +1,10 @@
 """Learn directional bump locations from manual crossings and supply a cruise ceiling on later passes."""
 import math
+import json
+from pathlib import Path
 import uuid
 from statistics import median
 from typing import NamedTuple
-
 
 class Bump(NamedTuple):
   lat: float
@@ -35,6 +36,7 @@ class SpeedBumps:
     self.displayed = None
     self.last_motion = None
     self.crossing = False
+    self.pending_event = None
     self.reset_learning()
 
   def reset_learning(self):
@@ -44,6 +46,7 @@ class SpeedBumps:
     self.low = self.high = 0.
     self.gas_after = False
     self.was_gas = False
+    self.samples = []
 
   def save(self, bump):
     for i, old in enumerate(self.bumps):
@@ -60,6 +63,34 @@ class SpeedBumps:
     self.bumps = self.bumps[-512:]
     self.params.put("LearnedSpeedBumps", list(map(list, self.bumps)))
     self.active, self.passed = None, bump
+    if self.params.get_bool("SpeedBumpLogRecording"):
+      self.pending_event = {"bump": list(bump), "samples": list(self.samples), "post": []}
+
+  @staticmethod
+  def _event_path() -> Path | None:
+    from openpilot.common.hardware.hw import Paths
+
+    root = Path(Paths.log_root().rstrip("/"))
+    try:
+      segments = [segment for route in root.iterdir() if route.is_dir()
+                  for segment in route.iterdir() if segment.is_dir() and segment.name.rpartition("--")[2].isdigit()]
+      return max(segments, key=lambda path: path.stat().st_mtime) / "speed_bump_events.jsonl" if segments else None
+    except OSError:
+      return None
+
+  def _finish_event_log(self) -> None:
+    if self.pending_event is None or len(self.pending_event["post"]) < 100:
+      return
+    path = self._event_path()
+    if path is not None:
+      try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        event = {"bump": self.pending_event["bump"], "samples": self.pending_event["samples"] + self.pending_event["post"]}
+        with path.open("a") as file:
+          file.write(json.dumps(event, separators=(",", ":")) + "\n")
+      except OSError:
+        pass
+    self.pending_event = None
 
   def learn(self, t, place, speed, brake, gas, z):
     if not 0.8 <= speed <= 14:
@@ -161,6 +192,16 @@ class SpeedBumps:
     self.last = t
     # Project device acceleration onto the vertical NED axis using device roll and pitch.
     z = -math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)
+    if self.params.get_bool("SpeedBumpLogRecording"):
+      self.samples.append({"t": t, "lat": place.latitude, "lon": place.longitude, "heading": place.bearingDeg,
+                           "speed": cs.vEgo, "brake": cs.brakePressed, "gas": cs.gasPressed,
+                           "ax": a.x, "ay": a.y, "az": a.z, "roll": r.x, "pitch": r.y, "vertical": z})
+      self.samples = self.samples[-200:]
+      if self.pending_event is not None:
+        self.pending_event["post"].append(self.samples[-1])
+        self._finish_event_log()
+    else:
+      self.samples.clear()
     self.learn(t, place, cs.vEgo, cs.brakePressed, cs.gasPressed, z)
     cap = self.approach(t, place, cs.vEgo, z)
     if self.active != self.displayed:

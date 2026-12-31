@@ -1,3 +1,5 @@
+import sys
+import types
 from types import SimpleNamespace as NS
 
 import pytest
@@ -80,6 +82,27 @@ def test_approach_requires_direction_position_and_enabled_feature():
   d.params["SpeedBumpAssist"] = False
   d.t += 2
   assert d.tick(-25.) is None
+
+
+def test_recording_saves_the_candidate_window_to_the_current_segment(tmp_path, monkeypatch):
+  realdata = tmp_path / "realdata"
+  segment = realdata / "route--0" / "route--0--0"
+  segment.mkdir(parents=True)
+  hardware = types.ModuleType("openpilot.common.hardware.hw")
+  hardware.Paths = NS(log_root=lambda: str(realdata))
+  monkeypatch.setitem(sys.modules, "openpilot.common.hardware.hw", hardware)
+
+  d = Drive()
+  d.params["SpeedBumpLogRecording"] = True
+  d.learn()
+  for _ in range(100):
+    d.tick(1.)
+
+  event_file = segment / "speed_bump_events.jsonl"
+  assert event_file.exists()
+  event = event_file.read_text().strip()
+  assert '"bump":[40.0,10.0,0.0,4.0]' in event
+  assert event.count('"vertical"') >= 100
 
 
 def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():

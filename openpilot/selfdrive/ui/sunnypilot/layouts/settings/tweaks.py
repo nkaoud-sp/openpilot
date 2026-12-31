@@ -179,6 +179,12 @@ class TweaksLayout(Widget):
                              "in the same direction. With openpilot longitudinal control, slow toward your learned crossing speed."),
       param="SpeedBumpAssist",
     )
+    self._speed_bump_logs = toggle_item_sp(
+      title=lambda: tr("Record Speed Bump Logs"),
+      description=lambda: tr("Save the motion, pedal, speed, and GPS data around learned bump candidates in the V-ASM export."),
+      param="SpeedBumpLogRecording",
+      child=True,
+    )
     self._forget_limits_button = button_item_sp(
       title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
       description=lambda: tr("Delete every speed limit saved from the signs, for example when a wrong one keeps coming back. " +
@@ -253,6 +259,7 @@ class TweaksLayout(Widget):
       self._sign_offset,
       self._forget_limits_button,
       self._speed_bumps,
+      self._speed_bump_logs,
       self._use_c4_ui,
       self._auto_lock_button,
       self._lane_position_indicator,

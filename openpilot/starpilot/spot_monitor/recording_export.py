@@ -182,6 +182,9 @@ def export_segment(segment: Path, output: Path) -> list[str]:
     data, problem = read_log(segment / "rlog.zst")
     with gzip.open(output / "log.json.gz", "wt") as f:
       json.dump(data | {"frame_size": sizes}, f, separators=(",", ":"))
+    event_log = segment / "speed_bump_events.jsonl"
+    if event_log.is_file():
+      shutil.copy2(event_log, output / event_log.name)
   except (OSError, zstandard.ZstdError) as error:
     problem = str(error)
   if problem:
