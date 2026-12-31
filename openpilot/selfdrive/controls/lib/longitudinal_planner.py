@@ -208,18 +208,19 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
-    self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
+    stop_request = any(should_stop for _, _, should_stop in candidates)
 
     self.launch_assist_active = self.launch_assist_ready(sm)
     self.launch_assist_latched = self.launch_state == LAUNCH_DONE
     if self.launch_assist_active:
       output_a_target = output_a_target_mpc
-      self.output_should_stop = output_should_stop_mpc
+      stop_request = output_should_stop_mpc
 
     if self.mpc.park_assist_active and sm['carState'].vEgo <= LAUNCH_MAX_EGO_SPEED:
       output_a_target = output_a_target_mpc
-      self.output_should_stop = output_should_stop_mpc
+      stop_request = output_should_stop_mpc
 
+    self.output_should_stop = stop_request
     self.update_assist_indicators(self.CP.openpilotLongitudinalControl and not reset_state)
 
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
