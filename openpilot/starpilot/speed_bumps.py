@@ -30,6 +30,7 @@ class SpeedBumps:
     self.enabled = self.visible = False
     self.bumps = None
     self.next_poll = 0.
+    self.recording_enabled = False
     self.last = None
     self.active = self.passed = None
     self.display_id = self.deleted_id = ""
@@ -69,7 +70,6 @@ class SpeedBumps:
     if self.capture is not None:
       self.capture["accepted"] = True
       self.capture["bump"] = list(bump)
-      self.capture["gas_time"] = self.capture["post"][-1]["t"] if self.capture["post"] else None
 
   @staticmethod
   def _event_path() -> Path | None:
@@ -79,8 +79,8 @@ class SpeedBumps:
     except OSError:
       return None
 
-  def _finish_event_log(self) -> None:
-    if self.capture is None or len(self.capture["post"]) < 200:
+  def _finish_event_log(self, force: bool = False) -> None:
+    if self.capture is None or (not force and len(self.capture["post"]) < 200):
       return
     path = self._event_path()
     if path is not None:
@@ -174,6 +174,7 @@ class SpeedBumps:
     self.visible = False
     if t >= self.next_poll:
       self.enabled = self.params.get_bool("SpeedBumpAssist")
+      self.recording_enabled = self.params.get_bool("SpeedBumpLogRecording")
       self.next_poll = t + 1
     if not self.enabled:
       self.last = self.active = None
@@ -200,7 +201,7 @@ class SpeedBumps:
     a, r = motion.accelerationDevice, motion.orientationNED
     valid = all(sm.valid[s] and sm.alive[s] for s in ("carState", "deviceMotion", "gpsLocationSP"))
     if not (valid and cs.gearShifter not in ("reverse", "park", "neutral") and place.fused and 0 < place.horizontalAccuracy <= 15 and
-            0 <= place.bearingAccuracyDeg <= 30 and a.valid and r.valid and
+            0 <= place.bearingAccuracyDeg <= 20 and a.valid and r.valid and
             all(map(math.isfinite, (cs.vEgo, place.latitude, place.longitude, place.bearingDeg, a.x, a.y, a.z, r.x, r.y)))):
       self.last = self.active = None
       self.rejection_reason = "invalid_motion_or_gps"
@@ -212,7 +213,7 @@ class SpeedBumps:
     self.last = t
     # Project device acceleration onto the vertical NED axis using device roll and pitch.
     z = -math.sin(r.y) * a.x + math.cos(r.y) * (math.sin(r.x) * a.y + math.cos(r.x) * a.z)
-    if self.params.get_bool("SpeedBumpLogRecording"):
+    if self.recording_enabled:
       raw = [None, None, None]
       try:
         raw = list(sm["accelerometer"].accelerometer.acceleration.v)[:3]
@@ -227,6 +228,9 @@ class SpeedBumps:
       self.recording_samples = self.recording_samples[-200:]
       if cs.brakePressed and not self.was_brake and cs.vEgo >= 0.8:
         self.rejection_reason = "brake_candidate"
+        if self.capture is not None:
+          self.rejection_reason = "superseded_by_new_brake"
+          self._finish_event_log(force=True)
         self.capture = {"pre": list(self.recording_samples), "post": [], "accepted": False,
                         "bump": None, "brake_time": t, "jolt_time": None, "gas_time": None}
       if self.capture is not None:

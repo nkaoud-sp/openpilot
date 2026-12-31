@@ -1,3 +1,4 @@
+import json
 import sys
 import types
 from types import SimpleNamespace as NS
@@ -80,6 +81,9 @@ def test_approach_requires_direction_position_and_enabled_feature():
   d.place.horizontalAccuracy = 20.
   assert d.tick(-15.) is None
   d.place.horizontalAccuracy = 2.
+  d.place.bearingAccuracyDeg = 21.
+  assert d.tick(-15.) is None
+  d.place.bearingAccuracyDeg = 3.
   assert d.tick(-10.) == 3.
   assert d.tick(21.) is None
   d.params["SpeedBumpAssist"] = False
@@ -105,11 +109,13 @@ def test_recording_saves_the_candidate_window_to_the_current_segment(tmp_path, m
     d.tick(1.)
 
   event_file = next((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
-  event = event_file.read_text().strip()
-  assert '"bump":[40.0,10.0,0.0,4.0]' in event
-  assert '"accepted":true' in event
-  assert '"raw_az"' in event and '"gps_accuracy"' in event
-  assert event.count('"vertical"') >= 100
+  event = json.loads(event_file.read_text())
+  assert event["bump"] == [40.0, 10.0, 0.0, 4.0]
+  assert event["accepted"] is True
+  assert event["samples"][-1]["raw_az"] is not None and "gps_accuracy" in event["samples"][-1]
+  assert len(event["samples"]) >= 100
+  gas_samples = [sample["t"] for sample in event["samples"] if sample["gas"]]
+  assert event["gas_time"] == min(gas_samples)
 
 
 def test_recording_keeps_a_rejected_brake_candidate(tmp_path, monkeypatch):
@@ -124,9 +130,25 @@ def test_recording_keeps_a_rejected_brake_candidate(tmp_path, monkeypatch):
     d.tick(1.)
 
   event_file = next((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
-  event = event_file.read_text()
-  assert '"accepted":false' in event
-  assert '"reason":"no_bump_jolt_or_invalid"' not in event
+  event = json.loads(event_file.read_text())
+  assert event["accepted"] is False
+  assert event["reason"] != "accepted"
+
+
+def test_new_brake_flushes_an_open_capture_before_replacing_it(tmp_path, monkeypatch):
+  recording = types.ModuleType("openpilot.starpilot.spot_monitor.recording")
+  recording.exports_root = lambda: tmp_path / "vasm_recordings"
+  monkeypatch.setitem(sys.modules, "openpilot.starpilot.spot_monitor.recording", recording)
+
+  d = Drive()
+  d.params["SpeedBumpLogRecording"] = True
+  d.tick(-5, brake=True)
+  for _ in range(20):
+    d.tick(1.)
+  d.tick(2., brake=True)
+  files = list((tmp_path / "vasm_recordings" / "speed_bump_events").glob("*.json"))
+  assert len(files) == 1
+  assert json.loads(files[0].read_text())["reason"] == "superseded_by_new_brake"
 
 
 def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart():
