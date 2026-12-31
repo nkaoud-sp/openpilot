@@ -17,7 +17,7 @@ class Messages(dict):
 def screen(monkeypatch):
   """What is written, and the state behind it."""
   written, now = [], [100.0]
-  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(limitKph=0, remembered=False)), is_metric=True, speed_limit_mode=Mode.off)
+  state = SimpleNamespace(sm=Messages(speedSignState=SimpleNamespace(displayId="sign", limitKph=0, remembered=False)), is_metric=True, speed_limit_mode=Mode.off)
   monkeypatch.setattr(speed_sign, "ui_state", state)
   monkeypatch.setattr(speed_sign, "time", SimpleNamespace(monotonic=lambda: now[0]))
   monkeypatch.setattr(speed_sign, "gui_app", SimpleNamespace(font=lambda _weight: None, target_fps=20))
@@ -65,3 +65,16 @@ def test_the_sign_covers_neither_the_set_speed_nor_openpilots_limit(metric):
   x, y = speed_sign.sign_centre(RECT, metric=metric, limit_shown=True)
   assert left - 10 < x - speed_sign.RADIUS and x + speed_sign.RADIUS < right + 10
   assert y - speed_sign.RADIUS > RECT.y + 45 + speed_sign.UI_CONFIG.set_speed_height
+
+
+def test_touch_only_forgets_the_drawn_circle(screen):
+  writes = []
+  screen.state.params = SimpleNamespace(put=lambda *args: writes.append(args))
+  assert screen.show(80)
+  centre = screen.renderer.centre
+  assert not screen.renderer.dismiss_at(rl.Vector2(centre.x + speed_sign.RADIUS + 1, centre.y))
+  assert screen.renderer.dismiss_at(centre)
+  assert writes == [("DismissSpeedSign", "sign")]
+  assert screen.show(80) == []
+  screen.state.sm["speedSignState"].displayId = "next"
+  assert screen.show(80) == ["80"]

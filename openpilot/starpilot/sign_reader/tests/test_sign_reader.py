@@ -317,3 +317,29 @@ def test_the_shipped_networks_read_a_drawn_sign(library, text, size):
 
 def test_the_shipped_networks_find_nothing_on_an_empty_road(library):
   assert not SignNetworks(library)(np.full((*STRIP_SIZE[::-1], 3), 120, np.uint8))
+
+
+def test_tap_ignores_stale_requests_and_a_new_sign_can_have_the_same_number():
+  made, time, sent = reader()
+  made.params = {}
+  for _ in range(30):
+    made.tick()
+    time[0] += 0.02
+  assert sent[-1][1] == 80
+  original = made.display_id
+  made.params["DismissSpeedSign"] = "stale"
+  time[0] += 0.2
+  made.tick()
+  assert made.display_id == original
+  made.params["DismissSpeedSign"] = original
+  time[0] += 0.2
+  made.tick()
+  assert sent[-1][1] == 0 and made.dismissed_kph == 80
+  time[0] += 0.2
+  made.tick()
+  assert sent[-1][1] == 0
+  time[0] += 1.0
+  for _ in range(4):
+    made.tick()
+    time[0] += 0.2
+  assert sent[-1][1] == 80 and original != made.display_id

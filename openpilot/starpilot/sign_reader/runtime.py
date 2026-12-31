@@ -8,6 +8,7 @@ import os
 import signal
 import threading
 import time
+import uuid
 
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
@@ -31,10 +32,14 @@ FAILURE_SECONDS = 5.0
 
 class SignReader:
   def __init__(self, messages, client_factory, publish, *, networks_factory=SignNetworks, prepare=prepare_strip, clock=time.monotonic,
-               memory=None):
+               memory=None, params=None):
     self.messages, self.client_factory, self.publish = messages, client_factory, publish
     self.networks_factory, self.prepare, self.clock = networks_factory, prepare, clock
     self.networks = self.client = None
+    self.params = params
+    self.display_key = None
+    self.display_id = self.dismissed_id = ""
+    self.dismissed_kph = 0
     self.memory = memory
     self.limit = SpeedLimit()
     self.next_look = 0.0
@@ -45,6 +50,10 @@ class SignReader:
     self.messages.update(0)
     now = self.clock()
     if now < self.next_look:
+      return
+    if self._handle_dismissal():
+      self.publish(0, self.limit.meters, 0.0, [], False, (self.limit.steady_limit, self.limit.steady_signs))
+      self.next_look = now + INTERVAL_SECONDS
       return
     car = self.messages["carState"]
     if not self.messages.valid["carState"]:
@@ -67,13 +76,45 @@ class SignReader:
         return  # The next one is on its way.
       self.last_frame = frame.frame_id
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
-    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate))
+    limit = self.limit.update(now, sightings, speed, yaw_rate)
+    current = self.limit.current
+    if self.memory is not None and current is not None:
+      if current.source != getattr(self.memory, "source", ""):
+        self.memory.anchor = None
+      self.memory.source = current.source
+    limit, remembered = self._with_memory(now, speed, limit)
+    anchor = getattr(self.memory, "anchor", None)
+    source = (anchor.source if anchor else "") if remembered else current.source if current else ""
+    key = (limit, remembered, source) if limit else None
+    if key != self.display_key:
+      self.display_key = key
+      self.display_id = uuid.uuid4().hex if key else ""
     seconds = self.clock() - now
     if any(seen.sure >= MAYBE for seen in sightings):
       self.closer_until = now + STAY_SECONDS
     interval, busy = (CLOSER_SECONDS, MOST_BUSY_CLOSER) if now < self.closer_until else (INTERVAL_SECONDS, MOST_BUSY)
     self.next_look = now + max(interval, seconds / busy)
     self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs))
+
+  def _handle_dismissal(self) -> bool:
+    if self.params is None or not self.display_id:
+      return False
+    request = self.params.get("DismissSpeedSign")
+    if request != self.display_id:
+      return False
+    limit, remembered, source = self.display_key
+    if self.memory is not None and (remembered or self.limit.steady):
+      self.memory.forget(limit, source)
+    if self.limit.limit == limit:
+      self.limit.limit = 0
+      self.limit.steady = False
+      if self.limit.current is not None:
+        self.limit.current.dismissed = True
+    if self.limit.steady_limit == limit:
+      self.limit.steady_limit = 0
+    self.dismissed_id, self.dismissed_kph = request, limit
+    self.display_key, self.display_id = None, ""
+    return True
 
   def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
     if self.memory is None:
@@ -112,6 +153,7 @@ def main() -> None:
     message = messaging.new_message("speedSignState", valid=True)
     state = message.speedSignState
     state.limitKph, state.metersSinceSign, state.lookMilliseconds, state.remembered = limit, meters, 1000 * seconds, remembered
+    state.displayId, state.dismissedId, state.dismissedKph = reader.display_id, reader.dismissed_id, reader.dismissed_kph
     state.steadyKph, state.steadySigns = steady
     for wire, seen in zip(state.init("sightings", len(sightings)), sightings, strict=True):
       wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
@@ -123,7 +165,7 @@ def main() -> None:
     cloudlog.exception("speed limit memory")
     memory = None
   messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP"])
-  reader = SignReader(messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish, memory=memory)
+  reader = SignReader(messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish, memory=memory, params=Params())
   while not stop.is_set():
     try:
       reader.tick()

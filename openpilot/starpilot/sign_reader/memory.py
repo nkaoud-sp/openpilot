@@ -42,6 +42,7 @@ class Point:
   limit: int  # km/h.
   meters: float  # Since the sign.
   times: int = 1  # Drives that agreed.
+  source: str = ""  # Older journal entries have no sign identity.
 
 
 def saved_limits() -> Path:
@@ -65,6 +66,8 @@ class RoadMemory:
     self.missing = 0.0  # Meters since the last known point.
     self.bearing = 0.0  # Ours at that point.
     self.coming, self.coming_for = 0, 0.0  # A limit about to be shown, and for how many meters it held.
+    self.source = ""
+    self.anchor: Point | None = None
     self._load()
 
   def update(self, now: float, position: Position | None, speed: float, limit: int, meters: float) -> tuple[int, bool]:
@@ -83,9 +86,41 @@ class RoadMemory:
     remembered = self.limit != 0 and (limit == 0 or (self.limit != limit and self.meters + NEARER < meters))
     if limit and not remembered and position is not None:
       self._learn(position, near, limit, meters)
+    if near is None and position is not None and limit and not remembered:
+      near = self._nearest(position)
+    if near is not None and near.limit == (self.limit if remembered else limit):
+      self.anchor = near
     if now - self.last_save > SAVE_SECONDS:
       self.save(now)
     return (self.limit, True) if remembered else (limit, False)
+
+  def forget(self, limit: int, source: str) -> None:
+    # Older databases store road samples, not sign IDs. Follow the same lane and
+    # distance-since-sign gradient so another sign with the same number survives.
+    pending = [p for cell in self.points.values() for p in cell if source and p.source == source and p.limit == limit]
+    if self.anchor and self.anchor.limit == limit and (not self.anchor.source or self.anchor.source == source):
+      pending.append(self.anchor)
+    while pending:
+      point = pending.pop()
+      if point.limit != limit:
+        continue
+      point.limit = 0  # A tombstone in the append-only journal.
+      self.unsaved[id(point)] = point
+      for other in self._around(point):
+        if (source and other.source and source != other.source) or other.limit != limit or _turn(other.bearing, point.bearing) > SAME_DIRECTION:
+          continue
+        north, east = _away(other, point)
+        along = north * math.cos(point.bearing) + east * math.sin(point.bearing)
+        across = east * math.cos(point.bearing) - north * math.sin(point.bearing)
+        if abs(along) <= 2 * ALONG and abs(across) < ACROSS and abs(other.meters - point.meters - along) < ALONG / 2:
+          pending.append(other)
+      self.points[_cell(point)].remove(point)
+      self.touched.discard(id(point))
+      self.count -= 1
+    self.anchor = None
+    self.limit = self.coming = 0
+    self.coming_for = 0.0
+    self.save(self.now or 0.0)
 
   def _remember(self, near: Point | None, moved: float) -> None:
     if near is None:
@@ -109,7 +144,7 @@ class RoadMemory:
   def _learn(self, position: Position, near: Point | None, limit: int, meters: float) -> None:
     if near is None:
       if self.count < MOST_POINTS:
-        point = Point(round(position.latitude, 6), round(position.longitude, 6), round(position.bearing, 2), limit, round(meters))
+        point = Point(round(position.latitude, 6), round(position.longitude, 6), round(position.bearing, 2), limit, round(meters), source=self.source)
         self._add(point)
         self._changed(point)
       return
@@ -118,14 +153,18 @@ class RoadMemory:
     nearer = meters + NEARER < near.meters
     if id(near) in self.touched:
       if near.limit != limit and nearer:  # A sign that came later in this same drive.
+        near.source = self.source
         near.limit, near.meters, near.times = limit, round(meters), 1
         self._changed(near)
       return
     if near.limit == limit:
+      if self.source and (nearer or abs(near.meters - meters) < ALONG or not near.source):
+        near.source = self.source
       near.times, near.meters = min(near.times + 1, MOST_TIMES), min(near.meters, round(meters))
     elif near.times > (2 if nearer else 1):  # One wrong reading does not undo what several drives agreed on.
       near.times -= 1
     else:
+      near.source = self.source
       near.limit, near.meters, near.times = limit, round(meters), 1
     self._changed(near)
 
@@ -145,7 +184,7 @@ class RoadMemory:
         best, nearest = point, along + 2 * across
     return best
 
-  def _around(self, position: Position) -> Iterator[Point]:
+  def _around(self, position: Position | Point) -> Iterator[Point]:
     row, column = _cell(position)
     for r in (row - 1, row, row + 1):
       for c in (column - 1, column, column + 1):
@@ -164,11 +203,13 @@ class RoadMemory:
     found: dict[tuple, Point] = {}
     for line in lines:
       try:
-        latitude, longitude, bearing, limit, meters, times = json.loads(line)
-        point = Point(float(latitude), float(longitude), float(bearing), int(limit), float(meters), int(times))
+        latitude, longitude, bearing, limit, meters, times, *source = json.loads(line)
+        point = Point(float(latitude), float(longitude), float(bearing), int(limit), float(meters), int(times), source[0] if source and isinstance(source[0], str) else "")
       except (ValueError, TypeError):
         continue
-      if abs(point.latitude) <= 90 and abs(point.longitude) <= 180 and math.isfinite(point.bearing) and 0 < point.limit < 200:
+      if abs(point.latitude) <= 90 and abs(point.longitude) <= 180 and math.isfinite(point.bearing) and point.limit == 0:
+        found.pop((point.latitude, point.longitude, point.bearing), None)
+      elif abs(point.latitude) <= 90 and abs(point.longitude) <= 180 and math.isfinite(point.bearing) and 0 < point.limit < 200:
         found[(point.latitude, point.longitude, point.bearing)] = point
     for point in found.values():
       self._add(point)
@@ -188,7 +229,7 @@ class RoadMemory:
 
 
 def _line(point: Point) -> str:
-  return json.dumps([point.latitude, point.longitude, point.bearing, point.limit, point.meters, point.times], separators=(",", ":")) + "\n"
+  return json.dumps([point.latitude, point.longitude, point.bearing, point.limit, point.meters, point.times, point.source], separators=(",", ":")) + "\n"
 
 
 def _cell(place: Position | Point) -> tuple[int, int]:

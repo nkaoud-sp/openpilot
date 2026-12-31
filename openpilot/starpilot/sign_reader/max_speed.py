@@ -25,6 +25,7 @@ class SignMaxSpeed:
     self._reset()
 
   def _reset(self) -> None:
+    self.dismissed_id = ""
     self.signs: int | None = None  # Read so far, as counted by the reader.
     self.target = 0.0  # m/s: where the last sign puts the max speed, 0 for nowhere.
     self.limit = 0  # km/h: of that sign.
@@ -38,6 +39,10 @@ class SignMaxSpeed:
 
   def _read_sign(self, state, v_ego: float) -> None:
     # Just switched on: the last sign counts only while it still applies.
+    if state.dismissedId != self.dismissed_id:
+      self.dismissed_id = state.dismissedId
+      if self.limit == state.dismissedKph:
+        self.limit, self.target = 0, 0.0
     new = state.steadySigns != self.signs if self.signs is not None else state.limitKph == state.steadyKph and not state.remembered
     self.signs = state.steadySigns
     if new and state.steadyKph:

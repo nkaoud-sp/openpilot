@@ -109,3 +109,15 @@ def test_a_broken_file_loses_only_the_broken_lines_and_stays_small(drive):
   with drive.path.open("a") as file:
     file.write((line + "\n") * 3000)
   assert RoadMemory(drive.path).count == count == len(drive.path.read_text().splitlines())
+
+
+def test_forget_legacy_samples_preserves_other_signs_with_same_number(drive):
+  drive([(0, 80), (1000, 80)])
+  drive([(0, 80)], east=50)
+  memory = RoadMemory(drive.path)
+  for i in range(20):
+    assert memory.update(i * STEP, at(500 + i * 5, 0, 0), SPEED, 0, 0)
+  memory.forget(80, "")
+  assert drive()[600] == (0, False)
+  assert drive()[1500] == (80, True)
+  assert drive(east=50)[600] == (80, True)

@@ -17,7 +17,7 @@ class Messages(dict):
 
 class Drive:
   def __init__(self, on=True, available=True):
-    self.sign = SimpleNamespace(limitKph=0, steadyKph=0, steadySigns=0, remembered=False)
+    self.sign = SimpleNamespace(dismissedId="", dismissedKph=0, limitKph=0, steadyKph=0, steadySigns=0, remembered=False)
     self.sm = Messages(speedSignState=self.sign, carState=SimpleNamespace(vCruise=120.0))
     self.settings = {KEY: on, READING_KEY: True}
     self.max = SignMaxSpeed(SimpleNamespace(get_bool=self.settings.__getitem__), available, DT)
@@ -195,3 +195,13 @@ def test_the_reader_counts_a_sign_once_and_only_when_read_clearly():
       now += 0.15
     now += 5.0
     assert limit.limit == 90 and limit.steady_limit == steady
+
+
+def test_dismissed_limit_releases_cap_and_next_sign_can_restore_it(drive):
+  drive.pass_sign(80)
+  assert drive() == 85
+  drive.sign.limitKph = drive.sign.steadyKph = 0
+  drive.sign.dismissedId, drive.sign.dismissedKph = "first", 80
+  assert drive() == 0
+  drive.pass_sign(80)
+  assert drive() == 85

@@ -103,7 +103,9 @@ class AugmentedRoadView(CameraView, AugmentedRoadViewSP):
     # Draw colored border based on driving state
     self._draw_border(rect)
 
-  def _handle_mouse_press(self, _):
+  def _handle_mouse_press(self, pos):
+    if gui_app.sunnypilot_ui() and self._hud_renderer.speed_sign_renderer.dismiss_at(pos):
+      return
     if self._click_callback is not None:
       self._click_callback()
 

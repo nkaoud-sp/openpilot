@@ -1,4 +1,4 @@
-"""The last speed limit sign the front wide camera read (starpilot/sign_reader), drawn as the sign itself. Display only."""
+"""The last speed limit sign the front wide camera read (starpilot/sign_reader), drawn as the sign itself."""
 import time
 
 import raylib_nb as rl
@@ -31,21 +31,36 @@ class SpeedSignRenderer:
   def __init__(self):
     self._font = gui_app.font(FontWeight.BOLD)
     self._shown = FirstOrderFilter(0.0, FADE_SECONDS, 1 / gui_app.target_fps)
+    self.display_id = self.dismissed_id = ""
+    self.centre = None
     self.limit = 0  # Kept while fading out.
 
   def update(self) -> None:
     sm = ui_state.sm
     fresh = sm.seen["speedSignState"] and sm.valid["speedSignState"] and time.monotonic() - sm.recv_time["speedSignState"] < MAX_AGE_SECONDS
     limit = int(sm["speedSignState"].limitKph) if fresh else 0
+    self.display_id = sm["speedSignState"].displayId if limit else ""
+    if self.display_id and self.display_id == self.dismissed_id:
+      self.limit = limit = 0
     if limit:
       self.limit = limit
     self._shown.update((REMEMBERED if sm["speedSignState"].remembered else 1.0) if limit else 0.0)
 
+  def dismiss_at(self, pos) -> bool:
+    if not self.display_id or self.centre is None or (pos.x - self.centre.x)**2 + (pos.y - self.centre.y)**2 > RADIUS**2:
+      return False
+    ui_state.params.put("DismissSpeedSign", self.display_id)
+    self.dismissed_id = self.display_id
+    self.limit, self.centre = 0, None
+    return True
+
   def render(self, rect: rl.Rectangle) -> None:
+    self.centre = None
     if not self.limit or self._shown.x < 0.02:
       return
     red, white, black = (rl.Color(*color, int(255 * self._shown.x)) for color in (RED, WHITE, BLACK))
     centre = rl.Vector2(*sign_centre(rect, metric=ui_state.is_metric, limit_shown=ui_state.speed_limit_mode != SpeedLimitMode.off))
+    self.centre = centre
     rl.draw_circle_v(centre, RADIUS, white)
     rl.draw_ring(centre, RADIUS * RING, RADIUS, 0, 360, 48, red)
     text, size = str(self.limit), 78 if self.limit < 100 else 62

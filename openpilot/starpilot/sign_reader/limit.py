@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import math
+import uuid
 
 from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting
 
@@ -23,6 +24,8 @@ class _Sign:
   seen: float
   last: Sighting
   readings: list[Sighting] = field(default_factory=list)
+  source: str = field(default_factory=lambda: uuid.uuid4().hex)
+  dismissed: bool = False
   steady: int = 0  # The number it was counted with.
 
   def is_steady(self, limit: int) -> bool:
@@ -53,6 +56,7 @@ class SpeedLimit:
   """Call `update` once per look."""
 
   def __init__(self):
+    self.current: _Sign | None = None
     self.limit = 0  # km/h, 0 when not known.
     self.meters = 0.0  # Since that sign.
     self.steady = False  # Read often enough to be remembered.
@@ -82,7 +86,8 @@ class SpeedLimit:
         self.signs.append(sign)
       sign.seen, sign.last = now, sighting
       sign.readings.append(sighting)
-      if limit := sign.limit():
+      if not sign.dismissed and (limit := sign.limit()):
+        self.current = sign
         self.limit, self.meters, self.turns = limit, 0.0, []
         self.steady = sign.is_steady(limit)
         if self.steady and sign.steady != limit:
