@@ -211,6 +211,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   speedBumpAhead @11 :Bool;
   speedBumpId @12 :Text;
   deletedSpeedBumpId @13 :Text;
+  speedBumpNoGps @14 :Bool;  # Speed bump assist is on, but without GPS it can neither learn bumps nor find saved ones.
   speedSignMax @10 :Float32;  # m/s: the max speed by the last speed limit sign, 0 when none applies or it is switched off.
 
   deprecated :group {

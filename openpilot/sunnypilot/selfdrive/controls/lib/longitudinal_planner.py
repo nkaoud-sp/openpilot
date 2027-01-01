@@ -132,6 +132,7 @@ class LongitudinalPlannerSP:
     longitudinalPlanSP.speedBumpId = self.speed_bumps.display_id if self.speed_bumps.visible else ""
     longitudinalPlanSP.deletedSpeedBumpId = self.speed_bumps.deleted_id
     longitudinalPlanSP.speedBumpAhead = self.speed_bumps.visible
+    longitudinalPlanSP.speedBumpNoGps = self.speed_bumps.no_gps
     longitudinalPlanSP.speedSignMax = float(self.sign_max.now)
 
     # Smart Cruise Control

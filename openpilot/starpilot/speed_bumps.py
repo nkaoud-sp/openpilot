@@ -7,6 +7,9 @@ import uuid
 from statistics import median
 from typing import NamedTuple
 
+NO_GPS_SECONDS = 60.  # A cold start can take most of this.
+
+
 class Bump(NamedTuple):
   lat: float
   lon: float
@@ -37,6 +40,8 @@ class SpeedBumps:
     self.display_id = self.deleted_id = ""
     self.displayed = None
     self.last_motion = None
+    self.no_gps = False
+    self.last_gps = None
     self.crossing = False
     self.capture = None
     self.recording_samples = []
@@ -182,12 +187,21 @@ class SpeedBumps:
       return None
     return math.sqrt(self.active.speed**2 + 0.8 * max(0., ahead - 2 * speed - 5))
 
+  def check_gps(self, sm, t):
+    # Any fix counts, also one too coarse to learn from: before the car first moves there is no heading yet.
+    place = sm["gpsLocationSP"]
+    received = sm.valid["gpsLocationSP"] and sm.alive["gpsLocationSP"] and (place.gpsOK or place.fused)
+    if not self.enabled or received or self.last_gps is None:
+      self.last_gps = t
+    self.no_gps = t - self.last_gps >= NO_GPS_SECONDS
+
   def update(self, sm, t):
     self.visible = False
     if t >= self.next_poll:
       self.enabled = self.params.get_bool("SpeedBumpAssist")
       self.recording_enabled = self.params.get_bool("SpeedBumpLogRecording")
       self.next_poll = t + 1
+    self.check_gps(sm, t)
     if not self.enabled and not self.recording_enabled:
       self.last = self.active = None
       self.reset_learning()

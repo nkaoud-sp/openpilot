@@ -189,3 +189,24 @@ def test_tap_deletes_only_displayed_bump_and_prevents_relearning_after_restart()
   assert d.tick(-7.) is None
   d.place.bearingDeg = 180.
   assert d.tick(7.) == 3
+
+
+def test_missing_gps_is_reported_only_when_it_lasts_and_the_assist_is_on():
+  d = Drive()
+  def drive(seconds):
+    for _ in range(int(seconds * 20)):
+      d.tick()
+    return d.assist.no_gps
+
+  d.place.fused = False  # Parked: a fix, but no heading yet.
+  assert not drive(70)
+  d.place.gpsOK = False
+  assert not drive(55) and drive(10)
+  d.place.gpsOK = True
+  assert not drive(1)
+  d.sm.alive["gpsLocationSP"] = False  # The publisher died.
+  assert drive(65)
+  d.params["SpeedBumpAssist"] = False
+  assert not drive(65)
+  d.params["SpeedBumpAssist"] = True
+  assert not drive(50) and drive(15)

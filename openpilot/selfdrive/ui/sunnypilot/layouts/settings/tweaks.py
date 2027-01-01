@@ -176,7 +176,7 @@ class TweaksLayout(Widget):
     self._speed_bumps = toggle_item_sp(
       title=lambda: tr("Learn and Slow for Speed Bumps"),
       description=lambda: tr("Learn a bump when you brake, cross it, and press the accelerator. Show a warning on later approaches "
-                             "in the same direction. With openpilot longitudinal control, slow toward your learned crossing speed."),
+                             "in the same direction. With openpilot longitudinal control, slow toward your learned crossing speed. Needs GPS."),
       param="SpeedBumpAssist",
     )
     self._speed_bump_logs = toggle_item_sp(

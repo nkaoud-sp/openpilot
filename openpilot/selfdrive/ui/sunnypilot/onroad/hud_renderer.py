@@ -189,6 +189,17 @@ class HudRendererSP(HudRenderer):
       rl.draw_rectangle(x - 34, y + 8, 68, 6, rl.BLACK)
       rl.draw_rectangle(x - 23, y + 14, 46, 9, rl.Color(255, 199, 40, 255))
 
+  def _draw_bump_no_gps(self, rect):
+    sm = ui_state.sm
+    if not (sm.alive["longitudinalPlanSP"] and sm.valid["longitudinalPlanSP"] and sm["longitudinalPlanSP"].speedBumpNoGps):
+      return
+    text, size = tr("No GPS: speed bumps unavailable"), 36
+    font = gui_app.font(FontWeight.BOLD)
+    space = measure_text_cached(font, text, size)
+    pill = rl.Rectangle(rect.x + (rect.width - space.x) / 2 - 24, rect.y + 320, space.x + 48, space.y + 20)
+    rl.draw_rectangle_rounded(pill, 1.0, 12, rl.Color(0, 0, 0, 190))
+    rl.draw_text_ex(font, text, rl.Vector2(pill.x + 24, pill.y + 10), size, 0, rl.Color(255, 199, 40, 255))
+
   def _render(self, rect: rl.Rectangle) -> None:
     super()._render(rect)
 
@@ -203,6 +214,7 @@ class HudRendererSP(HudRenderer):
     self.speed_limit_renderer.render(rect)
     self.speed_sign_renderer.render(rect)
     self._draw_bump(rect)
+    self._draw_bump_no_gps(rect)
     self.smart_cruise_control_renderer.render(rect)
     self.long_assist_indicators_renderer.render(rect)
     self.turn_signal_controller.render(rect)
