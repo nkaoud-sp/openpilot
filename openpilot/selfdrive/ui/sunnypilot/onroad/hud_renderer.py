@@ -30,7 +30,7 @@ class HudRendererSP(HudRenderer):
   def __init__(self):
     super().__init__()
     self.developer_ui = DeveloperUiRenderer()
-    self.gps_info_renderer = GpsInfoRenderer(font_size=34, width=340, padding=12)
+    self.gps_info_renderer = GpsInfoRenderer(font_size=42, width=420, padding=12)
     self.road_name_renderer = RoadNameRenderer()
     self.rocket_fuel = RocketFuel()
     self.speed_limit_renderer = SpeedLimitRenderer()
@@ -140,7 +140,9 @@ class HudRendererSP(HudRenderer):
       self._torque_bar.render(torque_rect)
 
     self.developer_ui.render(rect)
-    self.gps_info_renderer.render(rect.x + rect.width - 30, rect.y + 24)  # above the right developer UI
+    # sits beside the right developer UI column when that's shown
+    gps_margin = 240 if ui_state.developer_ui in (DeveloperUiState.RIGHT, DeveloperUiState.BOTH) else 30
+    self.gps_info_renderer.render(rect.x + rect.width - gps_margin, rect.y + 24)
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
     self.smart_cruise_control_renderer.render(rect)
