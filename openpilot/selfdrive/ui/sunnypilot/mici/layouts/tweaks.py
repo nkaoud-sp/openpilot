@@ -139,8 +139,13 @@ class TweaksLayoutMici(NavScroller):
     for btn in (self._auto_windows, self._auto_mirrors):
       btn.set_enabled(lambda: self._auto_lock._checked)
 
+    # driving screen
+    self._show_gps_info = BigParamControl("show gps readings", "ShowGpsInfo",
+                                          description="Show position, speed, heading, altitude and accuracy\n" +
+                                                      "from the GPS receiver on the driving screen.")
+
     self._toggles = (self._dynamic_follow, self._launch_assist, self._halt_assist, self._radar_only_lead, self._reverse_cruise,
-                     self._auto_lock, self._auto_windows, self._auto_mirrors)
+                     self._auto_lock, self._auto_windows, self._auto_mirrors, self._show_gps_info)
     self._value_buttons = (follow_min, follow_max, follow_curve, launch_eagerness, standstill_gap)
 
     self._scroller.add_widgets([
@@ -150,6 +155,7 @@ class TweaksLayoutMici(NavScroller):
       self._radar_only_lead,
       self._reverse_cruise,
       self._auto_lock, self._auto_windows, self._auto_mirrors,
+      self._show_gps_info,
     ])
 
   def show_event(self):
