@@ -215,6 +215,12 @@ class TweaksLayout(Widget):
                             "The border color reflects detection confidence."),
       param="LanePositionIndicator",
     )
+    self._show_gps_info = toggle_item_sp(
+      title=lambda: tr("Show GPS Readings"),
+      description=lambda: tr("Show latitude, longitude, speed, heading, altitude, accuracy, and satellite count " +
+                            "from the GPS receiver on the driving screen."),
+      param="ShowGpsInfo",
+    )
 
     items = [
       self._dynamic_follow,
@@ -239,6 +245,7 @@ class TweaksLayout(Widget):
       self._use_c4_ui,
       self._auto_lock_button,
       self._lane_position_indicator,
+      self._show_gps_info,
     ]
     if COMMA_HARDWARE and HARDWARE.get_device_type() == "tizi":
       items.insert(items.index(self._vasm_toggle) + 1, self._vasm_setup_button)

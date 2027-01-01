@@ -9,6 +9,7 @@ import raylib_nb as rl
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
+from openpilot.selfdrive.ui.sunnypilot.onroad.gps_info import GpsInfoRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
@@ -34,6 +35,7 @@ class HudRendererSP(HudRenderer):
   def __init__(self):
     super().__init__()
     self.developer_ui = DeveloperUiRenderer()
+    self.gps_info_renderer = GpsInfoRenderer(font_size=42, width=400, padding=12)
     self.road_name_renderer = RoadNameRenderer()
     self.rocket_fuel = RocketFuel()
     self.speed_limit_renderer = SpeedLimitRenderer()
@@ -158,6 +160,9 @@ class HudRendererSP(HudRenderer):
       self._torque_bar.render(torque_rect)
 
     self.developer_ui.render(rect)
+    if ui_state.show_gps_info:
+      # between the launch/halt pills and the right edge's V-ASM labels and developer UI
+      self.gps_info_renderer.render(rect.x + rect.width - 210, rect.y + 24)
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.render(rect)
     self.speed_sign_renderer.render(rect)
