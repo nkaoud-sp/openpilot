@@ -27,6 +27,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.spot_monitor.recording import PROGRESS_KEY, exports_root, is_recorded
+from openpilot.starpilot.speed_bump_export import export_events
 from openpilot.starpilot.spot_monitor.side_lanes import POINTS
 from openpilot.starpilot.spot_monitor.side_windows import WINDOWS, windows_for
 from openpilot.system.loggerd.deleter import PRESERVE_ATTR_NAME
@@ -312,9 +313,14 @@ def main() -> None:
     shutil.rmtree(leftover, ignore_errors=True)
   params = Params()
   failures: Counter = Counter()
+  bump_snapshot = None
   try:
     params.remove(PROGRESS_KEY)
     while True:
+      try:
+        bump_snapshot = export_events(root, bump_snapshot)
+      except OSError:
+        cloudlog.exception("Speed bump ZIP export failed")
       export_all(Path(Paths.log_root()), root, failures, lambda text: params.put(PROGRESS_KEY, text))
       time.sleep(IDLE_SECONDS)
   finally:
