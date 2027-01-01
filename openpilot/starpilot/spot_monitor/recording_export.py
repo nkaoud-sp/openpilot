@@ -318,7 +318,7 @@ def main() -> None:
     params.remove(PROGRESS_KEY)
     while True:
       try:
-        bump_snapshot = export_events(root, bump_snapshot)
+        bump_snapshot = export_events(root, params.get("CurrentRoute"), bump_snapshot)
       except OSError:
         cloudlog.exception("Speed bump ZIP export failed")
       export_all(Path(Paths.log_root()), root, failures, lambda text: params.put(PROGRESS_KEY, text))

@@ -1,12 +1,18 @@
 """Build the parked portal's combined speed-bump download."""
 from pathlib import Path
+import re
 import zipfile
 
 
-def export_events(root: Path, previous=None):
+def route_prefix(route):
+  return f"speed_bump_{route}_" if route and re.fullmatch(r"[a-zA-Z0-9-]+", route) else None
+
+
+def export_events(root: Path, route, previous=None):
   folder = root / "speed_bump_events"
   archive = folder / "speed_bump_events.zip"
-  files = sorted(folder.glob("*.json"))
+  prefix = route_prefix(route)
+  files = sorted(folder.glob(f"{prefix}*.json")) if prefix else []
   snapshot = []
   for path in files:
     stat = path.stat()

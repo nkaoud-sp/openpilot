@@ -72,11 +72,12 @@ class SpeedBumps:
       self.capture["accepted"] = True
       self.capture["bump"] = list(bump)
 
-  @staticmethod
-  def _event_path() -> Path | None:
+  def _event_path(self) -> Path | None:
     try:
       from openpilot.starpilot.spot_monitor.recording import exports_root
-      return Path(exports_root()) / "speed_bump_events" / f"speed_bump_{uuid.uuid4().hex}.json"
+      from openpilot.starpilot.speed_bump_export import route_prefix
+      prefix = route_prefix(self.params.get("CurrentRoute")) or "speed_bump_"
+      return Path(exports_root()) / "speed_bump_events" / f"{prefix}{uuid.uuid4().hex}.json"
     except OSError:
       return None
 
