@@ -18,6 +18,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartC
 from openpilot.selfdrive.ui.sunnypilot.onroad.long_assist_indicators import LongAssistIndicatorsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import BlindSpotIndicators
+from openpilot.selfdrive.ui.sunnypilot.onroad.tracker_indicators import TrackerIndicators
 from openpilot.selfdrive.ui.sunnypilot.onroad.vasm_indicators import VASMIndicators
 from openpilot.selfdrive.ui.sunnypilot.onroad.detection_feeds import DetectionFeeds
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
@@ -47,6 +48,7 @@ class HudRendererSP(HudRenderer):
     # startup path independent of the optional BSM/V-ASM indicator assets.
     self.blind_spot_indicators: BlindSpotIndicators | None = None
     self.vasm_indicators = VASMIndicators()
+    self.tracker_indicators = TrackerIndicators()
     self.detection_feeds = DetectionFeeds()
     self.circular_alerts_renderer = CircularAlertsRenderer()
     self.speed_renderer = SpeedRenderer()
@@ -79,6 +81,7 @@ class HudRendererSP(HudRenderer):
     self.turn_signal_controller.update()
     self.blind_spot_indicators.update()
     self.vasm_indicators.update(ui_state.vasm)
+    self.tracker_indicators.update(ui_state.tracker)
     self.detection_feeds.update(ui_state.vasm)
     self.circular_alerts_renderer.update()
     self.speed_renderer.update()
@@ -172,6 +175,7 @@ class HudRendererSP(HudRenderer):
     if self.blind_spot_indicators is not None:
       self.blind_spot_indicators.render(rect)
     self.vasm_indicators.render(rect)
+    self.tracker_indicators.render(rect)
     self.detection_feeds.render(rect)
     self.circular_alerts_renderer.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)

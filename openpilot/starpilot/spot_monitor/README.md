@@ -1,5 +1,8 @@
 # Visual adjacent-spot warnings
 
+This folder holds two separate features that share the camera and DSP code: V-ASM, described here, and V-Tracker (`tracker_runtime.py`,
+`tracker_settings.py`; see `tools/vasm_detector/README.md`). Only one runs at a time.
+
 V-ASM uses the bundled **VASM QAT-trained ShuffleNetV2, 128×192, batch 2** on
 Hexagon v65 through SNPE 1.61. All network layers execute on DSP with CPU
 fallback explicitly disabled. There is no ONNX/OpenCV CPU network or CPU

@@ -11,11 +11,11 @@ import pytest
 from openpilot.cereal import messaging
 from openpilot.starpilot.spot_monitor import dsp, inference, tracker_inference as ti, tracker_runtime
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
-from openpilot.starpilot.spot_monitor.preferences import Preferences, SavedPreferences, default_annotation, encode
 from openpilot.starpilot.spot_monitor.runtime import SpotMonitorPublisher
 from openpilot.starpilot.spot_monitor.side_tracker import FOCAL, FRAME_SIZE, VIEWS, WINDOWS, expected
 from openpilot.starpilot.spot_monitor.tests.test_runtime import Messages
 from openpilot.starpilot.spot_monitor.tracker_runtime import TrackerRuntime
+from openpilot.starpilot.spot_monitor.tracker_settings import FINGERPRINT
 
 BOOT_OFFSET_NS = 5_000_000_000
 STEP_NS = 150_000_000
@@ -155,9 +155,7 @@ class Drive:
     self.messages.values["carState"].vEgo = 25.0
     self.cameras = {"cabin": Camera(), "wide": Camera()}
     self.detector, self.frame, self.sent = Detector(), 0, []
-    preferences = Preferences(enabled=enabled, annotation=default_annotation())
-    self.saved = SavedPreferences(encode(preferences), True, True, preferences)
-    monkeypatch.setattr(tracker_runtime, "read_preferences", lambda params: self.saved)
+    monkeypatch.setattr(tracker_runtime, "enabled", lambda params: enabled)
     publisher = SpotMonitorPublisher(self)
     self.runtime = TrackerRuntime(None, self.messages, {name: lambda camera=camera: camera for name, camera in self.cameras.items()},
                                   publisher.publish, inference_factory=lambda: self.detector, mono_clock=lambda: self.clock[0],
@@ -176,7 +174,7 @@ class Drive:
     before = len(self.sent)
     self.runtime.tick()
     self.runtime.heartbeat()
-    clocks = {"now_mono_ns": self.clock[0], "now_boot_ns": self.clock[0] + BOOT_OFFSET_NS, "settings_fingerprint": self.saved.fingerprint}
+    clocks = {"now_mono_ns": self.clock[0], "now_boot_ns": self.clock[0] + BOOT_OFFSET_NS, "settings_fingerprint": FINGERPRINT}
     for event in self.sent[before:]:
       self.reader.read(event, **clocks)
     return self.reader.current_at(**clocks)
@@ -227,7 +225,7 @@ def test_a_car_beside_us_warns_while_both_stand_still(monkeypatch):
   assert warning.display_left.warning and not warning.display_right.warning
 
 
-def test_nothing_runs_while_vasm_is_off(monkeypatch):
+def test_nothing_runs_while_it_is_off(monkeypatch):
   drive = Drive(monkeypatch, enabled=False)
   beside(drive)
   for _ in range(15):

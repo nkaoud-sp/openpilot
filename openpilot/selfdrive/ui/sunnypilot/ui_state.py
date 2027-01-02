@@ -16,6 +16,7 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBri
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.selfdrive.ui.sunnypilot.tracker_state import TrackerState
 from openpilot.selfdrive.ui.sunnypilot.vasm_state import VASMState
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING_KEY, ParkedLimit
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
@@ -61,6 +62,7 @@ class UIStateSP:
     self.active_runner_tinygrad: bool = False
     self.blindspot: bool = False
     self.vasm = VASMState()
+    self.tracker = TrackerState()
     self._vasm_parked_limit = ParkedLimit()
     self.vision_asm_left = False  # Camera-based adjacent warning, display-left side.
     self.vision_asm_right = False
@@ -92,7 +94,8 @@ class UIStateSP:
 
   def update(self) -> None:
     self.vasm.update(self.params, self.sm, self.started)
-    if self._vasm_parked_limit.expired(self.vasm.recording, self.started, time.monotonic()):
+    self.tracker.update(self.params, self.sm, self.started)
+    if self._vasm_parked_limit.expired(self.tracker.recording, self.started, time.monotonic()):
       self.params.put_bool(VASM_RECORDING_KEY, False)
     self.vision_asm_left, self.vision_asm_right = self.vasm.left, self.vasm.right
     self.vision_front_left, self.vision_front_right = self.vasm.front_left, self.vasm.front_right

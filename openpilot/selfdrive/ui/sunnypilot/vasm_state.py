@@ -5,11 +5,10 @@ from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
 from openpilot.starpilot.spot_monitor.display import confidence_shown, debug_shown, feeds_shown, indicators_shown
 from openpilot.starpilot.spot_monitor.observation import ObservationReader
 from openpilot.starpilot.spot_monitor.preferences import read_preferences
-from openpilot.starpilot.spot_monitor.recording import KEY as RECORDING_KEY
+from openpilot.starpilot.spot_monitor.tracker_settings import enabled as tracker_enabled
 
 REFRESH_NS = 1_000_000_000
 SHOWN_TEXT = 130  # Errors can be long.
-CARS_TTL_S = 0.5  # Tracked cars move: older positions are not shown.
 
 
 class VASMState:
@@ -29,9 +28,7 @@ class VASMState:
     self.road_left = False
     self.road_right = False
     self.road_sides = {'left': None, 'right': None}
-    self.cars: list = []  # Followed by the car tracker, in the lanes beside ours.
     self.status_lines: list[str] = []
-    self.recording = False  # A V-ASM test recording is running.
     self.show_edge_bars = True
     self.show_confidence = True
     self.show_debug = True  # Status lines.
@@ -42,7 +39,6 @@ class VASMState:
     if now_ns - self._refresh_ns < REFRESH_NS:
       return
     self._refresh_ns = now_ns
-    self.recording = params.get_bool(RECORDING_KEY)
     self.show_edge_bars = indicators_shown(params)
     self.show_confidence = confidence_shown(params)
     self.show_debug = debug_shown(params)
@@ -52,19 +48,15 @@ class VASMState:
     self.regions = {lane: prefs.regions(lane) if prefs else None for lane in ('cabin', 'front', 'road')}
     if not (saved.readable and saved.valid):
       self.prefs_state, self._fingerprint = "invalid", ""
-    elif not saved.preferences.enabled:
+    elif not saved.preferences.enabled or tracker_enabled(params):  # V-Tracker runs instead.
       self.prefs_state, self._fingerprint = "off", ""
     else:
       self.prefs_state, self._fingerprint = "on", saved.fingerprint
 
-  @staticmethod
-  def _process_state(sm) -> str:
-    for proc in sm['managerState'].processes:
-      if proc.name == 'vasm_monitor':
-        if proc.running:
-          return "running"
-        return f"stopped (exit {proc.exitCode})" if proc.shouldBeRunning else "not onroad"
-    return "missing"
+  @property
+  def on(self) -> bool:
+    """Also while its saved settings are invalid: the status line says so."""
+    return self.prefs_state in ("on", "invalid")
 
   def update(self, params, sm, started: bool) -> None:
     self._refresh_settings(params, time.monotonic_ns())
@@ -74,7 +66,7 @@ class VASMState:
       now_mono_ns, now_boot_ns = pair
       kwargs = {'now_mono_ns': now_mono_ns, 'now_boot_ns': now_boot_ns, 'settings_fingerprint': self._fingerprint}
       if sm.updated['spotMonitorState']:
-        event = _Adapter(sm)
+        event = MessageEvent(sm)
         warning = self._reader.read(event, **kwargs)
         front = self._front_reader.read(event, **kwargs)
         road = self._road_reader.read(event, **kwargs)
@@ -96,11 +88,6 @@ class VASMState:
     self.road_left = bool(road and road.display_left.warning)
     self.road_right = bool(road and road.display_right.warning)
 
-    self.cars = []
-    if warning is not None and warning.session_id and sm.valid['spotMonitorState'] and sm['spotMonitorState'].tracking and \
-       time.monotonic() - sm.recv_time['spotMonitorState'] <= CARS_TTL_S:
-      self.cars = list(sm['spotMonitorState'].trackedCars)
-
     if sm.seen['spotMonitorState']:
       age = time.monotonic() - sm.recv_time['spotMonitorState']
       observation = sm['spotMonitorState'].observation
@@ -115,12 +102,21 @@ class VASMState:
       runtime_line = "cabin no messages"
       front_line = "front no messages"
       road_line = "road no messages"
-    process = self._process_state(sm)
+    process = process_state(sm, 'vasm_monitor')
     self.status_lines = [f"V-ASM setting {self.prefs_state} | process {process} | messages {messages}",
                          runtime_line, front_line, road_line]
 
 
-class _Adapter:
+def process_state(sm, name: str) -> str:
+  for proc in sm['managerState'].processes:
+    if proc.name == name:
+      if proc.running:
+        return "running"
+      return f"stopped (exit {proc.exitCode})" if proc.shouldBeRunning else "not onroad"
+  return "missing"
+
+
+class MessageEvent:
   """Presents the latest SubMaster message the way ObservationReader.read expects an event."""
 
   def __init__(self, sm):

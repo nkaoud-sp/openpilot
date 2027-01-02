@@ -52,10 +52,13 @@ class BlindSpotIndicators:
     self._car_left_filter.update(1.0 if CS.leftBlindspot else 0.0)
     self._car_right_filter.update(1.0 if CS.rightBlindspot else 0.0)
     shown = ui_state.vasm.show_edge_bars
-    self._tracker_bars.update(ui_state.vasm.cars if shown else [])
-    # A car the tracker warns about has its own moving bar. The fixed one stays for warnings without a position.
-    self._vasm_left_filter.update(1.0 if shown and ui_state.vision_asm_left and not self._tracker_bars.warns(left=True) else 0.0)
-    self._vasm_right_filter.update(1.0 if shown and ui_state.vision_asm_right and not self._tracker_bars.warns(left=False) else 0.0)
+    tracker = ui_state.tracker
+    self._tracker_bars.update(tracker.cars if tracker.show_cars else [])
+    # A car V-Tracker warns about is drawn where it is. Its warnings without a position use V-ASM's fixed bar; only one of the two runs.
+    left = tracker.show_cars and tracker.left and not self._tracker_bars.warns(left=True)
+    right = tracker.show_cars and tracker.right and not self._tracker_bars.warns(left=False)
+    self._vasm_left_filter.update(1.0 if left or (shown and ui_state.vision_asm_left) else 0.0)
+    self._vasm_right_filter.update(1.0 if right or (shown and ui_state.vision_asm_right) else 0.0)
     self._front_left_filter.update(1.0 if shown and ui_state.vision_front_left else 0.0)
     self._front_right_filter.update(1.0 if shown and ui_state.vision_front_right else 0.0)
     self._road_left_filter.update(1.0 if shown and ui_state.vision_road_left else 0.0)

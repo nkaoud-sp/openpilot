@@ -16,12 +16,12 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.starpilot.sign_reader.max_speed import KEY as SIGN_MAX_KEY
 from openpilot.starpilot.sign_reader.memory import saved_limits
 from openpilot.starpilot.sign_reader.runtime import KEY as SPEED_SIGNS_KEY
-from openpilot.starpilot.spot_monitor.preferences import TRACKER_KEY, read_preferences
-from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING, PROGRESS_KEY as VASM_EXPORT_PROGRESS
-from openpilot.starpilot.ui.feature_settings_state import FeatureSettingsRequest
+from openpilot.starpilot.spot_monitor.recording import KEY as RECORDING, PROGRESS_KEY as EXPORT_PROGRESS
 from openpilot.starpilot.spot_monitor.display import (confidence_shown, debug_shown, feeds_shown, indicators_shown,
                                                        set_confidence_shown, set_debug_shown, set_feeds_shown,
                                                        set_indicators_shown)
+from openpilot.starpilot.spot_monitor.tracker_settings import (HIDE_CARS_KEY, HIDE_STATUS_KEY, HIDE_TRACKER_CONFIDENCE_KEY, enabled as tracker_enabled,
+                                                               set_shown, shown, switch_tracker, switch_vasm)
 from openpilot.starpilot.ui.vasm_owner import ENABLED as VASM_ENABLED, VASMOwner
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -122,30 +122,39 @@ class TweaksLayout(Widget):
     self._vasm_toggle = toggle_item_sp(
       title=lambda: tr("Visual Adjacent-Spot Warnings (V-ASM)"),
       description=lambda: tr("Warn when a vehicle is seen in an adjacent lane by the cabin camera model. Requires camera regions " +
-                            "to be configured in saved V-ASM settings. Can only be changed while parked."),
+                            "to be configured in saved V-ASM settings. Turning it on turns V-Tracker off: only one of them can run. " +
+                            "Can only be changed while parked."),
       initial_state=False,
       callback=self._on_vasm_toggled,
       enabled=lambda: self._vasm_row is not None and self._vasm_row.available,
     )
-    self._vasm_export_progress = ""
-    self._vasm_record = toggle_item_sp(
-      title=self._vasm_record_title,
-      description=lambda: tr("Record all three cameras to build and test V-ASM, including the driver camera, which shows you and your " +
-                            "passengers. Works parked or driving, with or without sunnypilot engaged; if a drive is already being " +
+    self._tracker_toggle = toggle_item_sp(
+      title=lambda: tr("V-Tracker: Cars Around You (Test)"),
+      description=lambda: tr("Follow each car from the front wide camera to the cabin camera and back, also while neither camera sees it. Cars in " +
+                            "the next lanes move along the screen's edges, and turn red in your blind spot. Needs no setup. " +
+                            "Turning it on turns V-ASM off: only one of them can run. Display only and still being tested: keep " +
+                            "checking your mirrors. Can only be changed while parked."),
+      initial_state=False,
+      callback=self._on_tracker_toggled,
+      enabled=ui_state.is_offroad,
+    )
+    self._tracker_show_cars = self._display_toggle(
+      lambda: tr("Show V-Tracker Cars"), lambda: tr("Show the cars it follows at the screen's edges, red in your blind spot."), HIDE_CARS_KEY)
+    self._tracker_show_confidence = self._display_toggle(
+      lambda: tr("Show V-Tracker Confidence"), lambda: tr("Show how sure it is of a car in your blind spot, left and right, from 0 to 1."),
+      HIDE_TRACKER_CONFIDENCE_KEY)
+    self._tracker_show_status = self._display_toggle(
+      lambda: tr("Show V-Tracker Status"), lambda: tr("Show two lines on the driving screen: whether it runs, how busy it is, and how many cars it follows."),
+      HIDE_STATUS_KEY)
+    self._export_progress = ""
+    self._record = toggle_item_sp(
+      title=self._record_title,
+      description=lambda: tr("Record all three cameras to build and test V-Tracker, including the driver camera, which shows you and your " +
+                            "passengers. Works parked or driving, with or without sunnypilot engaged, and with V-Tracker off; if a drive is already being " +
                             "recorded, the driver camera joins within a minute. Stops when you turn it off, when the drive ends, or " +
                             "after an hour parked. Small shareable copies are then made while parked, one per five minutes."),
       initial_state=False,
-      callback=lambda enabled: ui_state.params.put_bool(VASM_RECORDING, enabled),
-    )
-    self._vasm_tracker = toggle_item_sp(
-      title=lambda: tr("Track Cars Around You (Test)"),
-      description=lambda: tr("Replace the V-ASM models with a tracker that follows each car from the front wide camera to the cabin " +
-                            "camera and back, also while neither camera sees it. A bar at the screen's edge moves down as a car in the next " +
-                            "lane comes alongside, and turns red in the blind spot. V-ASM warnings must be on. Display only and still " +
-                            "being tested: keep checking your mirrors. Can only be changed while parked."),
-      param=TRACKER_KEY,
-      enabled=ui_state.is_offroad,
-      child=True,
+      callback=lambda enabled: ui_state.params.put_bool(RECORDING, enabled),
     )
     self._speed_signs = toggle_item_sp(
       title=lambda: tr("Read Speed Signs (Test)"),
@@ -160,7 +169,8 @@ class TweaksLayout(Widget):
       title=lambda: tr("Use Speed Signs as Max Speed (Test)"),
       description=lambda: tr("Drive at most 5 km/h over the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
                             "upper limit, so set it higher than the limits you expect. Raise it with the cruise button to ignore the current sign " +
-                            "until the next one, or go faster with the accelerator to keep that speed until then or until you brake. Saved limits count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
+                            "until the next one, or go faster with the accelerator to keep that speed until then or until you brake. Saved limits " +
+                            "count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
                             "sign: watch your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
       param=SIGN_MAX_KEY,
       enabled=self._sign_max_available,
@@ -200,8 +210,12 @@ class TweaksLayout(Widget):
       callback=lambda enabled: set_feeds_shown(ui_state.params, enabled),
       child=True,
     )
+    for item in (self._vasm_show_edge_bars, self._vasm_show_confidence, self._vasm_show_debug, self._vasm_show_feeds):
+      item.set_visible(lambda: self._vasm_toggle.action_item.get_state())
+    for item in (self._tracker_show_cars, self._tracker_show_confidence, self._tracker_show_status):
+      item.set_visible(lambda: self._tracker_toggle.action_item.get_state())
     self._vasm_setup_button = button_item_sp(
-      title=lambda: tr("Vision-ASM"), button_text=lambda: tr("SETUP"),
+      title=lambda: tr("V-ASM Camera Regions"), button_text=lambda: tr("SETUP"),
       description=lambda: tr("Use the cabin camera for adjacent-car warnings. Configure visible window regions while parked. " +
                             "Display only; does not change lane-change assistance."),
       callback=self._open_vision_asm, enabled=ui_state.is_offroad,
@@ -234,9 +248,12 @@ class TweaksLayout(Widget):
       self._radar_only_lead,
       self._reverse_cruise,
       self._hide_lead_chevron,
-      self._vasm_record,
+      self._tracker_toggle,
+      self._tracker_show_cars,
+      self._tracker_show_confidence,
+      self._tracker_show_status,
+      self._record,
       self._vasm_toggle,
-      self._vasm_tracker,
       self._vasm_show_edge_bars,
       self._vasm_show_confidence,
       self._vasm_show_debug,
@@ -289,10 +306,17 @@ class TweaksLayout(Widget):
     gui_app.push_widget(self._vision_asm_setup)
 
   def _on_vasm_toggled(self, enabled: bool) -> None:
-    saved = read_preferences(ui_state.params)
-    self._vasm_owner.apply(FeatureSettingsRequest(key=VASM_ENABLED, expected=saved.raw,
-                                                  value="On" if enabled else "Off", confirmation=True))
+    switch_vasm(ui_state.params, enabled, ui_state.is_offroad)
     self._vasm_refresh_s = 0.0
+
+  def _on_tracker_toggled(self, enabled: bool) -> None:
+    switch_tracker(ui_state.params, enabled, ui_state.is_offroad)
+    self._vasm_refresh_s = 0.0
+
+  @staticmethod
+  def _display_toggle(title, description, hide_key: str):
+    return toggle_item_sp(title=title, description=description, initial_state=True, child=True,
+                          callback=lambda show: set_shown(ui_state.params, hide_key, show))
 
   def _refresh_vasm(self) -> None:
     now = time.monotonic()
@@ -301,16 +325,20 @@ class TweaksLayout(Widget):
     self._vasm_refresh_s = now
     self._vasm_row = next((row for row in self._vasm_owner.snapshot().rows if row.key == VASM_ENABLED), None)
     self._vasm_toggle.action_item.set_state(self._vasm_row is not None and self._vasm_row.value == "On")
-    self._vasm_export_progress = ui_state.params.get(VASM_EXPORT_PROGRESS) or ""
-    self._vasm_record.action_item.set_state(ui_state.params.get_bool(VASM_RECORDING))
+    self._tracker_toggle.action_item.set_state(tracker_enabled(ui_state.params))
+    self._tracker_show_cars.action_item.set_state(shown(ui_state.params, HIDE_CARS_KEY))
+    self._tracker_show_confidence.action_item.set_state(shown(ui_state.params, HIDE_TRACKER_CONFIDENCE_KEY))
+    self._tracker_show_status.action_item.set_state(shown(ui_state.params, HIDE_STATUS_KEY))
+    self._export_progress = ui_state.params.get(EXPORT_PROGRESS) or ""
+    self._record.action_item.set_state(ui_state.params.get_bool(RECORDING))
     self._vasm_show_edge_bars.action_item.set_state(indicators_shown(ui_state.params))
     self._vasm_show_confidence.action_item.set_state(confidence_shown(ui_state.params))
     self._vasm_show_debug.action_item.set_state(debug_shown(ui_state.params))
     self._vasm_show_feeds.action_item.set_state(feeds_shown(ui_state.params))
 
-  def _vasm_record_title(self) -> str:
-    title = tr("Record for V-ASM")
-    return f"{title} ({tr('copying')} {self._vasm_export_progress} min)" if self._vasm_export_progress else title
+  def _record_title(self) -> str:
+    title = tr("Record for V-Tracker")
+    return f"{title} ({tr('copying')} {self._export_progress} min)" if self._export_progress else title
 
   def _sign_max_available(self) -> bool:
     controls_speed = ui_state.has_longitudinal_control or (ui_state.CP_SP is not None and not ui_state.CP_SP.pcmCruiseSpeed)

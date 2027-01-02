@@ -1,8 +1,8 @@
-"""The car tracker, live: an optional mode of the V-ASM process that replaces its per-window models on the DSP.
+"""V-Tracker, live: follows the cars around us. Its own process and settings; V-ASM does not run beside it, as both need the DSP.
 
 Every 150 ms it looks at the four side windows of the cabin and wide road cameras, follows cars from one camera to
 the other (side_tracker.py), and publishes a warning while one of them is in a blind spot. It uses the cameras, our own
-speed and the driving model's lane lines (from the cameras too), never the car's blind-spot sensors. Display only, through V-ASM's message and warnings.
+speed and the driving model's lane lines (from the cameras too), never the car's blind-spot sensors. Display only, in the message it shares with V-ASM.
 """
 
 from collections.abc import Callable
@@ -18,7 +18,6 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.drive_state.forward import vision_drive_ready
 from openpilot.starpilot.spot_monitor.clock import clock_pair_ns
-from openpilot.starpilot.spot_monitor.preferences import SavedPreferences, read_preferences
 from openpilot.starpilot.spot_monitor.runtime import (FRAME_RETRY_SECONDS, HEALTH_INTERVAL_NS, HEARTBEAT_NS,
                                                       MODEL_RETRY_NS, RESUME_SKEW_NS, SETTINGS_REFRESH_NS, SOURCE_TTL_NS,
                                                       START_SLACK_NS, TICK_SECONDS, InvalidCabinFrame, Observation, TrackedCar,
@@ -28,6 +27,7 @@ from openpilot.starpilot.spot_monitor.side_bars import SideBars, in_our_lane
 from openpilot.starpilot.spot_monitor.side_lanes import POINTS, UNKNOWN, Road, RoadReader
 from openpilot.starpilot.spot_monitor.side_tracker import CAMERA_SIDES, VIEWS, SideTracker, from_box
 from openpilot.starpilot.spot_monitor.tracker_inference import MODEL_SHA256, TrackerInference, crop_window
+from openpilot.starpilot.spot_monitor.tracker_settings import FINGERPRINT, enabled
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
 
 CAMERAS = ("cabin", "wide")
@@ -43,7 +43,7 @@ class TrackerRuntime:
                pair_clock: Callable[[], tuple[int, int] | None] = clock_pair_ns):
     self.params, self.messages, self.client_factories, self.emit = params, messages, client_factories, emit
     self.inference_factory, self.mono_clock, self.pair_clock = inference_factory, mono_clock, pair_clock
-    self.saved = SavedPreferences(None, True, True)
+    self.enabled = False
     self.settings_read_ns = -SETTINGS_REFRESH_NS
     self.inference: Any = None
     self.last_model_attempt_ns = -MODEL_RETRY_NS
@@ -67,7 +67,7 @@ class TrackerRuntime:
 
   def _send(self, now_ns: int, boot_ns: int = 0, eof_ns: int = 0, frame_id: int = 0, warnings=(False, False), confidence=(0.0, 0.0), cars=()) -> None:
     source_ns = eof_ns - (boot_ns - now_ns) if eof_ns else 0
-    self.emit(Observation(self.session, self.sequence, self.status, self.saved.fingerprint, MODEL_SHA256 if self.inference else "",
+    self.emit(Observation(self.session, self.sequence, self.status, FINGERPRINT, MODEL_SHA256 if self.inference else "",
                           now_ns, boot_ns, eof_ns, frame_id, "", *warnings, *confidence, frame_id, frame_id, eof_ns, eof_ns,
                           source_ns, source_ns, self.runtime_state, cars=tuple(cars)))
     self.last_emit_ns = now_ns
@@ -97,12 +97,9 @@ class TrackerRuntime:
   def _ready(self, now_ns: int) -> bool:
     if now_ns - self.settings_read_ns >= SETTINGS_REFRESH_NS:
       self.settings_read_ns = now_ns
-      saved = read_preferences(self.params)
-      if saved != self.saved:
-        self.saved = saved
-        self._reset("disabled", "settings changed")
-    if not (self.saved.readable and self.saved.valid and self.saved.preferences.enabled):
-      self._reset("disabled", "V-ASM is off")
+      self.enabled = enabled(self.params)
+    if not self.enabled:
+      self._reset("disabled", "switched off")
       return False
     if not vision_drive_ready(self.messages, now_ns):
       self._reset("unavailable", "vehicle or device state")

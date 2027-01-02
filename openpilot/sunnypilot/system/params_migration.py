@@ -117,6 +117,16 @@ def _migrate_torque_control_tune(_params):
     cloudlog.exception(f"Error migrating TorqueControlTune: {e}")
 
 
+def _migrate_v_tracker(_params):
+  # The tracker was a mode of V-ASM; both are features of their own now
+  try:
+    from openpilot.starpilot.spot_monitor.tracker_settings import migrate
+    if migrate(_params):
+      cloudlog.info("params_migration: V-Tracker is on, and V-ASM off, as the tracker ran in its place")
+  except Exception as e:
+    cloudlog.exception(f"Error migrating V-Tracker: {e}")
+
+
 def run_migration(_params):
   # migrate OnroadScreenOffBrightness
   if _params.get("OnroadScreenOffBrightnessMigrated") != ONROAD_BRIGHTNESS_MIGRATION_VERSION:
@@ -158,3 +168,5 @@ def run_migration(_params):
   _migrate_model_bundle_slots(_params)
 
   _migrate_torque_control_tune(_params)
+
+  _migrate_v_tracker(_params)

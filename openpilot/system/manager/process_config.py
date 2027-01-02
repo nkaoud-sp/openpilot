@@ -17,6 +17,7 @@ from openpilot.starpilot.sign_reader.runtime import enabled as speed_signs_enabl
 from openpilot.starpilot.spot_monitor.inference import DEFAULT_MODEL_PATH
 from openpilot.starpilot.spot_monitor.preferences import enabled as vasm_enabled
 from openpilot.starpilot.spot_monitor.recording import KEY as VASM_RECORDING_KEY, exports_root as vasm_exports_root
+from openpilot.starpilot.spot_monitor.tracker_settings import enabled as tracker_enabled
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -68,7 +69,11 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def vasm_monitor(started: bool, params: Params, CP: car.CarParams) -> bool:
   model_path = os.getenv("STARPILOT_VASM_MODEL_PATH", str(DEFAULT_MODEL_PATH))
-  return started and bool(model_path) and os.path.isabs(model_path) and os.path.isfile(model_path) and vasm_enabled(params, development=True)
+  return started and not tracker_enabled(params) and \
+         bool(model_path) and os.path.isabs(model_path) and os.path.isfile(model_path) and vasm_enabled(params, development=True)
+
+def v_tracker(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and tracker_enabled(params)  # Instead of V-ASM: both need the DSP.
 
 def vasm_recording(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool(VASM_RECORDING_KEY)
@@ -141,6 +146,7 @@ procs = [
   PythonProcess("webcamerad", "openpilot.system.camerad.webcam.camerad", driverview, enabled=WEBCAM),
   PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("vasm_monitor", "openpilot.starpilot.spot_monitor.runtime", vasm_monitor, enabled=not PC),
+  PythonProcess("v_tracker", "openpilot.starpilot.spot_monitor.tracker_runtime", v_tracker, enabled=not PC),
   PythonProcess("speed_signs", "openpilot.starpilot.sign_reader.runtime", speed_signs, enabled=not PC),
   PythonProcess("vasm_export", "openpilot.starpilot.spot_monitor.recording_export", vasm_export, enabled=not PC),
   PythonProcess("journald", "openpilot.system.journald", only_onroad, platform.system() != "Darwin"),

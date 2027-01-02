@@ -5,7 +5,7 @@ tracking a car from one camera to the other. Offline tooling only; "Live on the 
 
 ## Recordings
 
-Settings > Tweaks > "Record for V-ASM" records all three cameras, parked or driving. While parked afterwards, the device
+Settings > Tweaks > "Record for V-Tracker" records all three cameras, parked or driving. While parked afterwards, the device
 makes one zip per five minutes in `/data/media/0/vasm_recordings` (`starpilot/spot_monitor/recording_export.py`): the four
 side windows, speed, steering, blinkers, the driving model's lane lines, the camera calibration, the car's own blind-spot sensors
 and V-ASM's output. Once a minute is safely in its zip, its original is deleted, unless something could not be copied or it was bookmarked.
@@ -173,8 +173,9 @@ one side window at a time; `starpilot/spot_monitor/side_windows.py` holds the wi
 
 ## Live on the DSP
 
-Tweaks > "Track Cars Around You (Test)", with V-ASM warnings on, runs `v4` and the tracker instead of V-ASM's own models from the
-next drive. It never controls the car. Each vehicle in the next lane is drawn from above at that edge of the screen, to scale: at the top
+Tweaks > "V-Tracker: Cars Around You (Test)" runs `v4` and the tracker from the next drive, as the process `v_tracker`. It is a feature of its
+own, with its own settings (`starpilot/spot_monitor/tracker_settings.py`). V-ASM needs the DSP too, so turning one on turns the other off.
+It never controls the car. Each vehicle in the next lane is drawn from above at that edge of the screen, to scale: at the top
 some 30 m ahead, at the bottom alongside, white while followed and red in the blind spot (`onroad/tracker_bars.py`, `onroad/silhouettes.py`).
 The surer the tracker is of it, the more solid; a red one is never fainter than 60%. `starpilot/spot_monitor/tracker_runtime.py` is the loop,
 `tracker_inference.py` prepares the windows and decodes the boxes, `tracker_runner.cc` runs the network, on the DSP only.

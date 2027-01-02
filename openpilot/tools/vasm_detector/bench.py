@@ -2,7 +2,7 @@
 
 python -m openpilot.tools.vasm_detector.bench [RECORDING.zip] [MINUTE]
 
-Without a zip it takes the newest one made by "Record for V-ASM". The result file next to the recordings holds the boxes and
+Without a zip it takes the newest one made by "Record for V-Tracker". The result file next to the recordings holds the boxes and
 timings of every look, no pictures, to compare with the original network.
 """
 

@@ -274,7 +274,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"VASMExportProgress", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},
     {"VASMRecording", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | DONT_LOG, BOOL}},  // One press records until the drive ends.
     {"VASMShowFeeds", {PERSISTENT | DONT_LOG, BOOL}},  // Unset hides the live detection feeds.
-    {"VASMTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Unset runs V-ASM's per-window models.
+    {"VASMTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Before V-Tracker was its own feature; only read to carry it over.
+    {"VTracker", {PERSISTENT | DONT_LOG, BOOL}},  // Follow the cars around us. Runs instead of V-ASM.
+    {"VTrackerHideCars", {PERSISTENT | DONT_LOG, BOOL}},  // Unset shows them.
+    {"VTrackerHideConfidence", {PERSISTENT | DONT_LOG, BOOL}},
+    {"VTrackerHideStatus", {PERSISTENT | DONT_LOG, BOOL}},
     {"ReadSpeedSigns", {PERSISTENT | DONT_LOG, BOOL}},  // starpilot/sign_reader.
     {"SpeedSignMaxSpeed", {PERSISTENT | DONT_LOG, BOOL}},  // The last sign + 5 km/h as max speed.
 
