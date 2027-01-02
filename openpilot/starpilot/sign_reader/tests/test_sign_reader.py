@@ -9,7 +9,8 @@ import pytest
 from openpilot.starpilot.sign_reader import network
 from openpilot.starpilot.sign_reader.limit import KEPT_METERS, SpeedLimit
 from openpilot.starpilot.sign_reader.memory import METERS_PER_DEGREE, RoadMemory
-from openpilot.starpilot.sign_reader.network import READ_SIZE, STRIP, STRIP_SIZE, Sighting, SignNetworks, SmallNet, crop_strip, cut, lift, strip_for
+from openpilot.starpilot.sign_reader.network import (READ_SIZE, STRIP, STRIP_FOCAL, STRIP_SIZE, Sighting, SignNetworks, SmallNet, crop_strip, cut,
+                                                      horizon_row, lift, strip_for)
 from openpilot.starpilot.sign_reader.runtime import INTERVAL_SECONDS, SignReader
 
 SOURCE = Path(network.__file__).with_name("small_net.cc")
@@ -157,12 +158,13 @@ class Messages(dict):
     super().__init__(messages)
     self.valid = dict.fromkeys(messages, True)
     self.alive = dict.fromkeys(messages, True)
+    self.seen = dict.fromkeys(messages, True)
 
   def update(self, _):
     pass
 
 
-def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=None, place=None):
+def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=None, place=None, pitch=None):
   time = [100.0]
   y = np.zeros((1208, 1928), np.uint8)
   client = SimpleNamespace(width=1928, height=1208, stride=1928, uv_offset=1928 * 1208, frame_id=0, timestamp_eof=1, is_connected=lambda: True)
@@ -178,7 +180,8 @@ def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=Non
     return networks(len(sent)) if networks else [seen(80)]
   messages = Messages(carState=SimpleNamespace(vEgo=speed),
                       deviceMotion=SimpleNamespace(angularVelocityDevice=SimpleNamespace(z=yaw_rate, valid=True)),
-                      gpsLocationSP=place)
+                      gpsLocationSP=place,
+                      extrinsicsCalibration=SimpleNamespace(calStatus="uncalibrated" if pitch is None else "calibrated", rpyCalib=[0.0, pitch or 0.0, 0.0]))
   made = SignReader(messages, lambda: client, lambda *state: sent.append((time[0], *state)), networks_factory=lambda: look,
                     prepare=lambda strip: np.zeros((*STRIP_SIZE[::-1], 3), np.uint8), clock=lambda: time[0], memory=memory)
   return made, time, sent
@@ -221,7 +224,7 @@ def test_a_turn_felt_by_the_device_forgets_the_limit():
 
 
 def test_the_next_drive_shows_the_limit_before_any_sign(tmp_path):
-  place = SimpleNamespace(latitude=10.0, longitude=20.0, bearingDeg=0.0, horizontalAccuracy=3.0, fused=True)
+  place = SimpleNamespace(latitude=10.0, longitude=20.0, bearingDeg=0.0, horizontalAccuracy=3.0, fused=True, gpsOK=True)
 
   def drive(networks, meters=300):
     place.latitude = 10.0
@@ -236,7 +239,9 @@ def test_the_next_drive_shows_the_limit_before_any_sign(tmp_path):
   assert (tmp_path / "saved" / "roads.jsonl").exists()
   again = drive(lambda _: [])
   assert again[0] == (0, False) and again[25] == (80, True) == again[-1]
-  place.fused = False
+  place.gpsOK = False  # In a tunnel: only an estimate of where we are.
+  assert set(drive(lambda _: [])) == {(0, False)}
+  place.gpsOK, place.fused = True, False
   assert set(drive(lambda _: [])) == {(0, False)}
 
 
@@ -255,6 +260,40 @@ def test_a_sign_read_only_twice_is_shown_but_not_remembered():
     made.tick()
     time[0] += 0.02
   assert sent[-1][1] == 80 and sent[-1][5]
+
+
+def pass_a_sign(above_road, aside=4.0, pitch=-0.046, speed=15.0, calibrated=True, slope=0.0):
+  """The limit after driving past an 80 at this height. `slope`: how much our road climbs towards it."""
+  limit, now, seen_it = SpeedLimit(), 0.0, 0
+  for ahead in np.arange(40.0, 4.0, -speed * 0.15):
+    size = 0.75 * STRIP_FOCAL / ahead
+    x, y = 320 + aside * STRIP_FOCAL / ahead, horizon_row(pitch) - (above_road - 1.3 + slope * ahead) * STRIP_FOCAL / ahead
+    if size >= 12 and 0 < y < STRIP_SIZE[1] and x < STRIP_SIZE[0]:
+      seen_it += 1
+      limit.update(now, [Sighting(80, 0.95, x, y, size)], speed, 0.0, pitch if calibrated else None)
+    now += 0.15
+  assert seen_it >= 3
+  return limit.limit
+
+
+@pytest.mark.parametrize("pitch", [-0.06, 0.0, 0.03])
+def test_signs_of_a_road_above_us_do_not_count(pitch):
+  assert [pass_a_sign(height, pitch=pitch) for height in (1.5, 2.2, 3.0, 3.8)] == [80] * 4
+  assert pass_a_sign(5.5, pitch=pitch) == 0
+  assert pass_a_sign(2.5, pitch=pitch, slope=0.05) == 80  # Our own road climbs.
+
+
+def test_before_the_camera_is_calibrated_every_sign_counts():
+  assert pass_a_sign(5.5, calibrated=False) == 80
+
+
+def test_the_reader_uses_the_calibration():
+  for pitch, shown in ((None, 80), (-0.046, 0)):
+    made, time, sent = reader(networks=lambda _: [seen(80, y=20.0, size=18.0)], pitch=pitch)
+    for _ in range(100):
+      made.tick()
+      time[0] += 0.02
+    assert sent[-1][1] == shown
 
 
 def test_a_broken_memory_does_not_stop_the_reading():

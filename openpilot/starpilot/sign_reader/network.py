@@ -20,6 +20,7 @@ LIMITS = (20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140)  # km/h
 FRAME_SIZE, SCALED_FRAME_SIZE = (1928, 1208), (1344, 760)  # The two sensors; the second has 3/4 of the pixels per degree.
 STRIP = (484, 434, 1444, 650)  # x0, y0, x1, y1 at FRAME_SIZE.
 STRIP_SIZE = (640, 144)
+STRIP_FOCAL = 567.0 * STRIP_SIZE[0] / (STRIP[2] - STRIP[0])  # Pixels in the strip, the same for both sensors.
 CELL = 8  # Pixels between the places the finder scores.
 SIZE_UNIT = 24.0  # Sign height at which the finder's second output is 0.
 READ_SIZE, READ_SIGN = 40, 29.0  # The reader's picture, and how tall a sign is in it.
@@ -36,6 +37,11 @@ class Sighting:
   x: float  # In the strip.
   y: float
   size: float
+
+
+def horizon_row(pitch: float) -> float:
+  """The strip's row at the height of the camera, for its calibrated pitch in rad: negative when it looks up."""
+  return (FRAME_SIZE[1] / 2 - STRIP[1]) * STRIP_SIZE[0] / (STRIP[2] - STRIP[0]) - STRIP_FOCAL * float(np.tan(pitch))
 
 
 def strip_for(width: int, height: int) -> tuple[int, int, int, int]:

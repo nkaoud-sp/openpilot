@@ -67,7 +67,7 @@ class SignReader:
         return  # The next one is on its way.
       self.last_frame = frame.frame_id
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
-    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate))
+    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate, self._pitch()))
     seconds = self.clock() - now
     if any(seen.sure >= MAYBE for seen in sightings):
       self.closer_until = now + STAY_SECONDS
@@ -75,11 +75,18 @@ class SignReader:
     self.next_look = now + max(interval, seconds / busy)
     self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs))
 
+  def _pitch(self) -> float | None:
+    calibration = self.messages["extrinsicsCalibration"]
+    if not self.messages.seen["extrinsicsCalibration"] or str(calibration.calStatus) != "calibrated" or len(calibration.rpyCalib) != 3:
+      return None
+    return float(calibration.rpyCalib[1])
+
   def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
     if self.memory is None:
       return limit, False
     place, position = self.messages["gpsLocationSP"], None
-    if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and math.isfinite(place.bearingDeg):
+    if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and \
+       place.gpsOK and math.isfinite(place.bearingDeg):  # Without satellites we may be in a tunnel, under a road with saved limits.
       position = Position(place.latitude, place.longitude, math.radians(place.bearingDeg), place.horizontalAccuracy)
     try:
       shown, remembered = self.memory.update(now, position, speed, limit if self.limit.steady else 0, self.limit.meters)
@@ -122,7 +129,7 @@ def main() -> None:
   except OSError:
     cloudlog.exception("speed limit memory")
     memory = None
-  messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP"])
+  messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP", "extrinsicsCalibration"])
   reader = SignReader(messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish, memory=memory)
   while not stop.is_set():
     try:
