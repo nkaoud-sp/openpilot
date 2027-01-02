@@ -10,7 +10,7 @@ from openpilot.starpilot.sign_reader import network
 from openpilot.starpilot.sign_reader.limit import KEPT_METERS, SpeedLimit
 from openpilot.starpilot.sign_reader.memory import METERS_PER_DEGREE, RoadMemory
 from openpilot.starpilot.sign_reader.network import (READ_SIZE, STRIP, STRIP_FOCAL, STRIP_SIZE, Sighting, SignNetworks, SmallNet, crop_strip, cut,
-                                                      horizon_row, lift, strip_for)
+                                                      lift, straight_ahead, strip_for)
 from openpilot.starpilot.sign_reader.runtime import INTERVAL_SECONDS, SignReader
 
 SOURCE = Path(network.__file__).with_name("small_net.cc")
@@ -262,15 +262,16 @@ def test_a_sign_read_only_twice_is_shown_but_not_remembered():
   assert sent[-1][1] == 80 and sent[-1][5]
 
 
-def pass_a_sign(above_road, aside=4.0, pitch=-0.046, speed=15.0, calibrated=True, slope=0.0):
+def pass_a_sign(above_road, aside=4.0, pitch=-0.046, yaw=0.0, speed=15.0, calibrated=True, slope=0.0):
   """The limit after driving past an 80 at this height. `slope`: how much our road climbs towards it."""
   limit, now, seen_it = SpeedLimit(), 0.0, 0
   for ahead in np.arange(40.0, 4.0, -speed * 0.15):
     size = 0.75 * STRIP_FOCAL / ahead
-    x, y = 320 + aside * STRIP_FOCAL / ahead, horizon_row(pitch) - (above_road - 1.3 + slope * ahead) * STRIP_FOCAL / ahead
+    x, y = straight_ahead(pitch, yaw)
+    x, y = x + aside * STRIP_FOCAL / ahead, y - (above_road - 1.3 + slope * ahead) * STRIP_FOCAL / ahead
     if size >= 12 and 0 < y < STRIP_SIZE[1] and x < STRIP_SIZE[0]:
       seen_it += 1
-      limit.update(now, [Sighting(80, 0.95, x, y, size)], speed, 0.0, pitch if calibrated else None)
+      limit.update(now, [Sighting(80, 0.95, x, y, size)], speed, 0.0, (pitch, yaw) if calibrated else None)
     now += 0.15
   assert seen_it >= 3
   return limit.limit
@@ -281,6 +282,14 @@ def test_signs_of_a_road_above_us_do_not_count(pitch):
   assert [pass_a_sign(height, pitch=pitch) for height in (1.5, 2.2, 3.0, 3.8)] == [80] * 4
   assert pass_a_sign(5.5, pitch=pitch) == 0
   assert pass_a_sign(2.5, pitch=pitch, slope=0.05) == 80  # Our own road climbs.
+
+
+@pytest.mark.parametrize("yaw", [-0.03, 0.0, 0.03])
+def test_signs_right_over_our_lane_count(yaw):
+  for aside in (-1.5, 0.0, 1.5):
+    assert pass_a_sign(5.5, aside=aside, yaw=yaw, speed=10.0) == 80
+  for aside in (-4.0, -2.6, 2.6, 4.0):
+    assert pass_a_sign(5.5, aside=aside, yaw=yaw, speed=10.0) == 0
 
 
 def test_before_the_camera_is_calibrated_every_sign_counts():

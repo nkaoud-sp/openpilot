@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import math
 from statistics import median
 
-from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting, horizon_row
+from openpilot.starpilot.sign_reader.network import STRIP_SIZE, Sighting, straight_ahead
 
 DOUBTFUL = 0.3  # A reading less sure than this says nothing.
 CLEAR = 0.9  # One reading must be at least this sure. Lights at night often look a little like some number.
@@ -15,9 +15,11 @@ VERY_CLEAR = 0.97  # Two readings this sure are enough: fast roads and trees lea
 AGREEING = 0.7  # Share of all of the sign's readings.
 SAME_SIGN_SECONDS = 0.8  # Between two looks at one sign.
 SAME_SIGN_REACH, SAME_SIGN_SPEED = 25.0, 500.0  # Strip pixels: signs move outward this much, and per second. The nearest ones are fast.
-# Sign heights from the camera up to the sign; a sign is about 0.75 m. Of 41 signs beside recorded roads the highest was at 3.1, which
-# is some 3.5 m above the road. Higher ones stand on a road above us, as at tunnels and underpasses, or hang over the road.
-TOO_HIGH = 4.0
+# Where a sign stands, in sign heights from the camera; a sign is about 0.75 m. Of 41 signs beside recorded roads the highest was at 3.1,
+# some 3.5 m above the road, and none less than 2.8 to the side. Higher ones beside us belong to a road above, as at tunnels and
+# underpasses. Right over our own lane they hang on a gantry or a tunnel entrance and count, unless too high even for that.
+TOO_HIGH, TOO_HIGH_OVERHEAD = 4.0, 8.5
+OVERHEAD = 2.7  # To either side: 2 m.
 KEPT_METERS = 3000.0  # Without another sign, a limit is forgotten after this far.
 TURN_DEGREES, TURN_SECONDS = 60.0, 10.0  # We turned off, most likely into a road with another limit.
 
@@ -27,7 +29,8 @@ class _Sign:
   seen: float
   last: Sighting
   readings: list[Sighting] = field(default_factory=list)
-  heights: list[float] = field(default_factory=list)  # Above the camera, in sign heights.
+  aside: list[float] = field(default_factory=list)  # From our path, in sign heights.
+  above: list[float] = field(default_factory=list)  # Over the camera.
   steady: int = 0  # The number it was counted with.
 
   def is_steady(self, limit: int) -> bool:
@@ -36,7 +39,7 @@ class _Sign:
 
   def limit(self) -> int:
     """The number we trust, or 0."""
-    if self.heights and median(self.heights) > TOO_HIGH:
+    if self.above and median(self.above) > (TOO_HIGH_OVERHEAD if abs(median(self.aside)) < OVERHEAD else TOO_HIGH):
       return 0
     sums: dict[int, float] = {}
     for reading in self.readings:
@@ -68,8 +71,8 @@ class SpeedLimit:
     self.now: float | None = None
     self.turns: list[tuple[float, float]] = []  # When, and radians.
 
-  def update(self, now: float, sightings: list[Sighting], speed: float, yaw_rate: float, pitch: float | None = None) -> int:
-    """`speed` in m/s, `yaw_rate` in rad/s, `pitch` of the calibrated camera in rad, None when not known yet.
+  def update(self, now: float, sightings: list[Sighting], speed: float, yaw_rate: float, angles: tuple[float, float] | None = None) -> int:
+    """`speed` in m/s, `yaw_rate` in rad/s, `angles` are the calibrated camera's pitch and yaw in rad, None when not known yet.
     Returns the limit in km/h, 0 when not known."""
     dt = 0.0 if self.now is None else min(max(now - self.now, 0.0), 2.0)
     self.now = now
@@ -90,8 +93,10 @@ class SpeedLimit:
         self.signs.append(sign)
       sign.seen, sign.last = now, sighting
       sign.readings.append(sighting)
-      if pitch is not None:
-        sign.heights.append((horizon_row(pitch) - sighting.y) / sighting.size)
+      if angles is not None:
+        x, y = straight_ahead(*angles)
+        sign.aside.append((sighting.x - x) / sighting.size)
+        sign.above.append((y - sighting.y) / sighting.size)
       if limit := sign.limit():
         self.limit, self.meters, self.turns = limit, 0.0, []
         self.steady = sign.is_steady(limit)

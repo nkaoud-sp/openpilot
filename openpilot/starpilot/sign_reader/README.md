@@ -40,7 +40,8 @@ the set speed while a sign holds us below it ignores that sign until the next, o
 ## What it does not know
 
 - Which road a sign belongs to: a slip road's or a service road's sign is shown like our own.
-- Signs more than about 4 m above our road: those are taken for signs of a road above us, so limits on gantries are not read either.
+- Signs more than about 4 m above our road, unless they hang right over our own lane: they are taken for signs of a road above us.
+  Overhead signs leave the searched strip early, some 15 m before us, so they are often missed.
 - That a limit ended, unless another speed limit follows.
 - Square or electronic signs.
 

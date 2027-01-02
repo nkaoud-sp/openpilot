@@ -39,9 +39,11 @@ class Sighting:
   size: float
 
 
-def horizon_row(pitch: float) -> float:
-  """The strip's row at the height of the camera, for its calibrated pitch in rad: negative when it looks up."""
-  return (FRAME_SIZE[1] / 2 - STRIP[1]) * STRIP_SIZE[0] / (STRIP[2] - STRIP[0]) - STRIP_FOCAL * float(np.tan(pitch))
+def straight_ahead(pitch: float, yaw: float) -> tuple[float, float]:
+  """Where in the strip things far ahead at the height of the camera are, for its calibrated angles in rad."""
+  scale = STRIP_SIZE[0] / (STRIP[2] - STRIP[0])
+  return ((FRAME_SIZE[0] / 2 - STRIP[0]) * scale + STRIP_FOCAL * float(np.tan(yaw)),
+          (FRAME_SIZE[1] / 2 - STRIP[1]) * scale - STRIP_FOCAL * float(np.tan(pitch)))
 
 
 def strip_for(width: int, height: int) -> tuple[int, int, int, int]:

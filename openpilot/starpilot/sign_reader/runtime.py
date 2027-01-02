@@ -67,7 +67,7 @@ class SignReader:
         return  # The next one is on its way.
       self.last_frame = frame.frame_id
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
-    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate, self._pitch()))
+    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate, self._angles()))
     seconds = self.clock() - now
     if any(seen.sure >= MAYBE for seen in sightings):
       self.closer_until = now + STAY_SECONDS
@@ -75,11 +75,11 @@ class SignReader:
     self.next_look = now + max(interval, seconds / busy)
     self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs))
 
-  def _pitch(self) -> float | None:
+  def _angles(self) -> tuple[float, float] | None:
     calibration = self.messages["extrinsicsCalibration"]
     if not self.messages.seen["extrinsicsCalibration"] or str(calibration.calStatus) != "calibrated" or len(calibration.rpyCalib) != 3:
       return None
-    return float(calibration.rpyCalib[1])
+    return float(calibration.rpyCalib[1]), float(calibration.rpyCalib[2])
 
   def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
     if self.memory is None:
