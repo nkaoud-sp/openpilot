@@ -13,7 +13,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.starpilot.sign_reader.limit import SpeedLimit
-from openpilot.starpilot.sign_reader.memory import Position, RoadMemory, saved_limits
+from openpilot.starpilot.sign_reader.memory import Position, RoadMemory, accurate, saved_limits
 from openpilot.starpilot.sign_reader.network import SignNetworks, crop_strip, lift, prepare_strip
 from openpilot.starpilot.spot_monitor.runtime import front_client_factory, receive_cabin
 from openpilot.starpilot.vision_cpu import LITTLE_CORES
@@ -40,9 +40,15 @@ class SignReader:
     self.next_look = 0.0
     self.closer_until = 0.0
     self.last_frame = -1
+    self.position: Position | None = None
+    self.shown, self.remembered, self.ignored_kph = 0, False, 0  # As last published.
+    self.dismissals, self.dismissed = 0, 0
 
   def tick(self) -> None:
     self.messages.update(0)
+    if self.messages.updated["speedSignTouch"]:
+      touch = self.messages["speedSignTouch"]
+      self.touch(touch.limitKph, touch.ignored, touch.forget)
     now = self.clock()
     if now < self.next_look:
       return
@@ -67,13 +73,17 @@ class SignReader:
         return  # The next one is on its way.
       self.last_frame = frame.frame_id
       sightings = self.networks(lift(self.prepare(crop_strip(frame.y, frame.uv))))
-    limit, remembered = self._with_memory(now, speed, self.limit.update(now, sightings, speed, yaw_rate, self._angles()))
+    self.position = self._position()
+    limit = self.limit.update(now, sightings, speed, yaw_rate, self._angles(), accurate(self.position), self._ignored_here)
+    limit, remembered = self._with_memory(now, speed, limit)
     seconds = self.clock() - now
     if any(seen.sure >= MAYBE for seen in sightings):
       self.closer_until = now + STAY_SECONDS
     interval, busy = (CLOSER_SECONDS, MOST_BUSY_CLOSER) if now < self.closer_until else (INTERVAL_SECONDS, MOST_BUSY)
     self.next_look = now + max(interval, seconds / busy)
-    self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs))
+    self.shown, self.remembered, self.ignored_kph = limit, remembered, self._ignored_sign(limit, remembered)
+    self.publish(limit, self.limit.meters, seconds, sightings, remembered, (self.limit.steady_limit, self.limit.steady_signs),
+                 (self.ignored_kph, self.dismissals, self.dismissed))
 
   def _angles(self) -> tuple[float, float] | None:
     calibration = self.messages["extrinsicsCalibration"]
@@ -81,15 +91,50 @@ class SignReader:
       return None
     return float(calibration.rpyCalib[1]), float(calibration.rpyCalib[2])
 
+  def _position(self) -> Position | None:
+    if self.memory is None:
+      return None
+    place = self.messages["gpsLocationSP"]
+    if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and \
+       place.gpsOK and math.isfinite(place.bearingDeg):  # Without satellites we may be in a tunnel, under a road with saved limits.
+      return Position(place.latitude, place.longitude, math.radians(place.bearingDeg), place.horizontalAccuracy)
+    return None
+
+  def _ignored_here(self, limit: int) -> bool:
+    return self.memory is not None and self.memory.ignores(self.position, limit)
+
+  def _ignored_sign(self, limit: int, remembered: bool) -> int:
+    """The ignored sign that would apply here, 0 for none."""
+    if self.limit.ignored is not None:
+      return self.limit.ignored.limit
+    if self.memory is None or not self.memory.ignored.limit:
+      return 0
+    meters = self.memory.here.meters if remembered else self.limit.meters
+    return self.memory.ignored.limit if not limit or self.memory.ignored.meters < meters else 0
+
+  def touch(self, limit: int, ignored: bool, forget: bool) -> None:
+    """The driver touched this sign: ignore it, or no longer, or delete what is saved of it."""
+    if not limit or limit != (self.ignored_kph if ignored else self.shown):
+      return  # It changed in that moment.
+    remembered = self.limit.ignored is None if ignored else self.remembered
+    passed = None if remembered else self.limit.ignored if ignored else self.limit.current
+    places = (passed.place if passed is not None else None, self.position)
+    if not ignored and (remembered or (passed is not None and passed.steady)):
+      self.dismissals, self.dismissed = self.dismissals + 1, limit
+    if passed is not None:
+      (self.limit.forget if forget else self.limit.use if ignored else self.limit.ignore)(passed)
+    if self.memory is not None:
+      if forget:
+        self.memory.forget(limit, places, ignored)
+      else:
+        (self.memory.use if ignored else self.memory.ignore)(limit, places)
+    self.next_look = 0.0
+
   def _with_memory(self, now: float, speed: float, limit: int) -> tuple[int, bool]:
     if self.memory is None:
       return limit, False
-    place, position = self.messages["gpsLocationSP"], None
-    if self.messages.valid["gpsLocationSP"] and self.messages.alive["gpsLocationSP"] and place.fused and \
-       place.gpsOK and math.isfinite(place.bearingDeg):  # Without satellites we may be in a tunnel, under a road with saved limits.
-      position = Position(place.latitude, place.longitude, math.radians(place.bearingDeg), place.horizontalAccuracy)
     try:
-      shown, remembered = self.memory.update(now, position, speed, limit if self.limit.steady else 0, self.limit.meters)
+      shown, remembered = self.memory.update(now, self.position, speed, limit if self.limit.steady else 0, self.limit.meters)
       return (shown, remembered) if shown else (limit, False)
     except Exception:  # Such as a full disk. Reading signs goes on without it.
       cloudlog.exception("speed limit memory")
@@ -115,11 +160,12 @@ def main() -> None:
     signal.signal(number, lambda _signal, _frame: stop.set())
   publisher = messaging.PubMaster(["speedSignState"])
 
-  def publish(limit, meters, seconds, sightings, remembered, steady):
+  def publish(limit, meters, seconds, sightings, remembered, steady, ignored):
     message = messaging.new_message("speedSignState", valid=True)
     state = message.speedSignState
     state.limitKph, state.metersSinceSign, state.lookMilliseconds, state.remembered = limit, meters, 1000 * seconds, remembered
     state.steadyKph, state.steadySigns = steady
+    state.ignoredKph, state.dismissals, state.dismissedKph = ignored
     for wire, seen in zip(state.init("sightings", len(sightings)), sightings, strict=True):
       wire.limitKph, wire.confidence, wire.x, wire.y, wire.size = seen.limit, seen.sure, seen.x, seen.y, seen.size
     publisher.send("speedSignState", message)
@@ -129,7 +175,7 @@ def main() -> None:
   except OSError:
     cloudlog.exception("speed limit memory")
     memory = None
-  messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP", "extrinsicsCalibration"])
+  messages = messaging.SubMaster(["carState", "deviceMotion", "gpsLocationSP", "extrinsicsCalibration", "speedSignTouch"])
   reader = SignReader(messages, lambda: front_client_factory(VisionIpcClient, VisionStreamType), publish, memory=memory)
   while not stop.is_set():
     try:

@@ -151,14 +151,16 @@ class TweaksLayout(Widget):
       title=lambda: tr("Read Speed Signs (Test)"),
       description=lambda: tr("Read speed limit signs with the front wide camera and show the last one beside the set speed. This is " +
                             "still being tested: it can miss a sign, or show one meant for another road. Limits are " +
-                            "saved on this device with their place, and shown paler when you drive there again."),
+                            "saved on this device with their place, and shown paler when you drive there again. Tap the sign on the driving " +
+                            "screen to ignore it from now on: it turns grey, and another tap uses it again. Hold it for two seconds to delete " +
+                            "what is saved of it."),
       param=SPEED_SIGNS_KEY,
     )
     self._sign_max_speed = toggle_item_sp(
       title=lambda: tr("Use Speed Signs as Max Speed (Test)"),
       description=lambda: tr("Drive at most 5 km/h over the last speed limit sign while openpilot controls your speed. Your own set speed stays the " +
                             "upper limit, so set it higher than the limits you expect. Raise it with the cruise button to ignore the current sign " +
-                            "until the next one. Saved limits count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
+                            "until the next one, or go faster with the accelerator to keep that speed until then or until you brake. Saved limits count too, and can be mixed up with a road right beside yours. It can misread or miss a " +
                             "sign: watch your speed. Requires Read Speed Signs, and openpilot longitudinal control or cruise button control."),
       param=SIGN_MAX_KEY,
       enabled=self._sign_max_available,
@@ -166,7 +168,7 @@ class TweaksLayout(Widget):
     )
     self._forget_limits_button = button_item_sp(
       title=lambda: tr("Saved Speed Limits"), button_text=lambda: tr("FORGET"),
-      description=lambda: tr("Delete every speed limit saved from the signs, for example when a wrong one keeps coming back. " +
+      description=lambda: tr("Delete every speed limit saved from the signs, also the ignored ones. " +
                             "Can only be done while parked."),
       callback=self._on_forget_limits, enabled=ui_state.is_offroad,
     )

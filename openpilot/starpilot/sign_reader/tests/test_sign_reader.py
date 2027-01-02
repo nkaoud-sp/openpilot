@@ -159,9 +159,18 @@ class Messages(dict):
     self.valid = dict.fromkeys(messages, True)
     self.alive = dict.fromkeys(messages, True)
     self.seen = dict.fromkeys(messages, True)
+    self.updated = dict.fromkeys(messages, False)
 
   def update(self, _):
     pass
+
+
+class Memory(SimpleNamespace):
+  """Ignores nothing."""
+  here = ignored = SimpleNamespace(limit=0, meters=0.0)
+
+  def ignores(self, *_):
+    return False
 
 
 def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=None, place=None, pitch=None):
@@ -181,7 +190,8 @@ def reader(speed=20.0, look_seconds=0.0, networks=None, yaw_rate=0.0, memory=Non
   messages = Messages(carState=SimpleNamespace(vEgo=speed),
                       deviceMotion=SimpleNamespace(angularVelocityDevice=SimpleNamespace(z=yaw_rate, valid=True)),
                       gpsLocationSP=place,
-                      extrinsicsCalibration=SimpleNamespace(calStatus="uncalibrated" if pitch is None else "calibrated", rpyCalib=[0.0, pitch or 0.0, 0.0]))
+                      extrinsicsCalibration=SimpleNamespace(calStatus="uncalibrated" if pitch is None else "calibrated", rpyCalib=[0.0, pitch or 0.0, 0.0]),
+                      speedSignTouch=None)
   made = SignReader(messages, lambda: client, lambda *state: sent.append((time[0], *state)), networks_factory=lambda: look,
                     prepare=lambda strip: np.zeros((*STRIP_SIZE[::-1], 3), np.uint8), clock=lambda: time[0], memory=memory)
   return made, time, sent
@@ -248,7 +258,7 @@ def test_the_next_drive_shows_the_limit_before_any_sign(tmp_path):
 def test_a_sign_read_only_twice_is_shown_but_not_remembered():
   known = [0]
   made, time, sent = reader(networks=lambda look: [seen(60, sure=0.94)] if look < 2 else [], place=SimpleNamespace(fused=False),
-                            memory=SimpleNamespace(update=lambda _now, _position, _speed, limit, _meters: (limit or known[0], not limit and known[0] > 0)))
+                            memory=Memory(update=lambda _now, _position, _speed, limit, _meters: (limit or known[0], not limit and known[0] > 0)))
   told, update = [], made.memory.update
   made.memory.update = lambda *given: told.append(given[3]) or update(*given)
   for _ in range(60):
@@ -308,7 +318,7 @@ def test_the_reader_uses_the_calibration():
 def test_a_broken_memory_does_not_stop_the_reading():
   def broken(*_):
     raise OSError("no space left")
-  made, time, sent = reader(memory=SimpleNamespace(update=broken), place=SimpleNamespace(fused=False))
+  made, time, sent = reader(memory=Memory(update=broken), place=SimpleNamespace(fused=False))
   for _ in range(100):
     made.tick()
     time[0] += 0.02

@@ -23,6 +23,14 @@ class AugmentedRoadViewSP:
   def __init__(self):
     self._fade_alpha_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
 
+  def _sign_pressed(self, pos) -> bool:
+    """A touch on a speed limit sign is for the sign alone, and does not open the sidebar."""
+    return ui_state.started and self._hud_renderer.speed_sign_renderer.press(pos.x, pos.y)
+
+  def _handle_mouse_event(self, mouse_event) -> None:
+    if not mouse_event.left_pressed:
+      self._hud_renderer.speed_sign_renderer.move(mouse_event.pos.x, mouse_event.pos.y, mouse_event.left_released)
+
   def update_fade_out_bottom_overlay(self, _content_rect):
     # Fade out bottom of overlays for looks (only when engaged)
     fade_alpha = self._fade_alpha_filter.update(ui_state.status != UIStatus.DISENGAGED)

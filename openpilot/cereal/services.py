@@ -109,6 +109,7 @@ _services: dict[str, tuple] = {
   "livestreamCabinEncodeData": (False, 20., None, QueueSize.MEDIUM),
   "spotMonitorState": (True, 0., 1),
   "speedSignState": (True, 0., 1),
+  "speedSignTouch": (True, 0., 1),
   "customReservedRawData0": (True, 0.),
 }
 SERVICE_LIST = {name: Service(*vals) for

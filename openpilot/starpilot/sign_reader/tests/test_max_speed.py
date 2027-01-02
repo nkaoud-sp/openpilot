@@ -17,18 +17,22 @@ class Messages(dict):
 
 class Drive:
   def __init__(self, on=True, available=True):
-    self.sign = SimpleNamespace(limitKph=0, steadyKph=0, steadySigns=0, remembered=False)
-    self.sm = Messages(speedSignState=self.sign, carState=SimpleNamespace(vCruise=120.0))
+    self.sign = SimpleNamespace(limitKph=0, steadyKph=0, steadySigns=0, remembered=False, dismissals=0, dismissedKph=0)
+    self.sm = Messages(speedSignState=self.sign, carState=SimpleNamespace(vCruise=120.0, gasPressed=False, vEgo=0.0))
     self.settings = {KEY: on, READING_KEY: True}
     self.max = SignMaxSpeed(SimpleNamespace(get_bool=self.settings.__getitem__), available, DT)
 
-  def __call__(self, set_kph=None, speed=100.0, seconds=0.5, engaged=True):
+  def __call__(self, set_kph=None, speed=100.0, seconds=0.5, engaged=True, gas=False):
     """The max speed after a while in km/h, 0 for none."""
     self.sm["carState"].vCruise = set_kph or self.sm["carState"].vCruise
+    self.sm["carState"].gasPressed, self.sm["carState"].vEgo = gas, speed / 3.6
     for _ in range(round(seconds / DT)):
       top = self.max.update(self.sm, engaged, speed / 3.6)
     assert top == (self.max.now or UNSET)
     return 0 if top == UNSET else round(top * 3.6)
+
+  def dismiss(self, limit):
+    self.sign.dismissals, self.sign.dismissedKph = self.sign.dismissals + 1, limit
 
   def pass_sign(self, limit):
     self.sign.limitKph = self.sign.steadyKph = limit
@@ -146,6 +150,88 @@ def test_a_sign_read_while_off_counts_once_engaged(drive):
   drive(engaged=False)
   drive.pass_sign(60)
   assert drive(engaged=False) == 0 and drive() == 65
+
+
+def test_going_faster_with_the_accelerator_keeps_that_speed_until_the_next_sign(drive):
+  drive.pass_sign(80)
+  assert drive(speed=85, seconds=3) == 85
+  for speed in range(85, 101):
+    drive(speed=speed, seconds=0.2, gas=True)
+  assert drive(speed=100, seconds=60) == 100
+  drive(speed=109.6, gas=True, seconds=2)  # Again.
+  assert drive(speed=108, seconds=5) == 110
+  drive.pass_sign(60)
+  assert drive(speed=100) == 65
+
+
+def test_the_speed_on_letting_go_counts_and_a_little_over_is_nothing(drive):
+  drive.pass_sign(80)
+  drive(speed=85)
+  drive(speed=110, gas=True, seconds=2)
+  drive(speed=95, gas=True, seconds=2)
+  assert drive(speed=95) == 95
+  for speed, seconds in ((86, 5), (100, 0.2)):  # Hardly faster, or only a tip of the pedal.
+    drive.pass_sign(80)
+    drive(speed=85)
+    drive(speed=speed, gas=True, seconds=seconds)
+    assert drive(speed=speed) == 85
+
+
+def test_a_sign_read_while_on_the_accelerator_still_counts(drive):
+  drive(speed=110, gas=True, seconds=3)
+  drive.pass_sign(80)
+  drive(speed=110, gas=True, seconds=3)
+  assert drive(speed=110) == 85
+  drive(speed=105, gas=True, seconds=1)  # But pressing it again is about this sign.
+  assert drive(speed=105) == 105
+
+
+def test_the_speed_by_accelerator_ends_with_the_brake_and_by_raising_the_set_speed(drive):
+  drive.pass_sign(80)
+  drive(speed=85)
+  drive(speed=100, gas=True, seconds=1)
+  assert drive(speed=100) == 100
+  drive(engaged=False)
+  assert drive(speed=80) == 85
+  drive(speed=100, gas=True, seconds=1)
+  assert drive(speed=100, seconds=3) == 100
+  assert drive(set_kph=121, seconds=5) == 0
+
+
+def test_the_speed_by_accelerator_holds_against_the_same_saved_limit_only(drive):
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  drive(speed=85)
+  drive(speed=100, gas=True, seconds=1)
+  assert drive(speed=100, seconds=10) == 100
+  drive.sign.limitKph = 60
+  assert drive(speed=100) == 65
+
+
+def test_a_sign_touched_away_gives_back_the_limit_before_it(drive):
+  drive.pass_sign(100)
+  drive()
+  drive.pass_sign(60)
+  assert drive() == 65
+  drive.dismiss(60)
+  assert drive() == 105
+  drive.dismiss(70)  # Another one than we drive by.
+  assert drive() == 105
+  drive.dismiss(100)
+  assert drive() == 0
+  drive.pass_sign(60)  # Used again.
+  assert drive() == 65
+
+
+def test_a_saved_limit_touched_away_can_be_used_again(drive):
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  drive(speed=85)
+  drive(speed=100, gas=True, seconds=1)
+  assert drive(speed=100) == 100
+  drive.sign.limitKph, drive.sign.remembered = 0, False
+  drive.dismiss(80)
+  assert drive() == 0
+  drive.sign.limitKph, drive.sign.remembered = 80, True
+  assert drive() == 85
 
 
 def test_a_limit_far_below_our_speed_is_ignored(drive):

@@ -101,7 +101,7 @@ def read_log(path: Path) -> tuple[dict, str | None]:
   with open(path, "rb") as f:
     data = zstandard.ZstdDecompressor().stream_reader(f).read()
   result: dict = {"frames": {name: [] for name in INDEXES.values()}, "car": [], "vasm": [], "calibration": [], "lanes": [], "signs": [],
-                  "gps": [], "vasm_states": [], "sign_max": []}
+                  "gps": [], "vasm_states": [], "sign_max": [], "sign_touches": []}
   last_state, last_max = "", 0.0
   seen = models = places = 0
   try:
@@ -116,7 +116,7 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           result["car"].append({"t": event.logMonoTime, "v": round(car.vEgo, 3), "steer": round(car.steeringAngleDeg, 2),
                                 "yaw": round(car.yawRate, 4), "blink_l": car.leftBlinker, "blink_r": car.rightBlinker,
                                 "bsm_l": car.leftBlindspot, "bsm_r": car.rightBlindspot, "gear": str(car.gearShifter),
-                                "set": round(car.vCruise)})
+                                "set": round(car.vCruise), "gas": car.gasPressed})
         seen += 1
       elif kind == "spotMonitorState":
         state = event.spotMonitorState
@@ -133,9 +133,13 @@ def read_log(path: Path) -> tuple[dict, str | None]:
           result["vasm_states"].append({"t": event.logMonoTime, "text": text})
       elif kind == "speedSignState":
         state = event.speedSignState
-        result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "remembered": state.remembered, "ms": round(state.lookMilliseconds),
+        result["signs"].append({"t": event.logMonoTime, "limit": state.limitKph, "remembered": state.remembered, "ignored": state.ignoredKph,
+                                "ms": round(state.lookMilliseconds),
                                 "seen": [[seen.limitKph, round(seen.confidence, 2), round(seen.x), round(seen.y), round(seen.size)]
                                          for seen in state.sightings]})
+      elif kind == "speedSignTouch":
+        touch = event.speedSignTouch
+        result["sign_touches"].append({"t": event.logMonoTime, "limit": touch.limitKph, "ignored": touch.ignored, "forget": touch.forget})
       elif kind == "longitudinalPlanSP":
         if (sign_max := event.longitudinalPlanSP.speedSignMax) != last_max:  # Where a sign put the max speed.
           last_max = sign_max

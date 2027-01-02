@@ -577,6 +577,10 @@ struct SpeedSignState @0x9ccdc8676701b412 {
   steadyKph @5 :UInt16;  # The last sign read clearly enough in this drive to drive by. Stays, also after a turn.
   steadySigns @6 :UInt32;  # How many of those there were: a new one, also with the same number, counts up.
 
+  ignoredKph @7 :UInt16;  # The sign that would apply here, but the driver chose to ignore it. 0 for none.
+  dismissals @8 :UInt32;  # How often the driver touched away a limit that could have driven the car, and which one it was last.
+  dismissedKph @9 :UInt16;
+
   struct Sighting {
     limitKph @0 :UInt16;
     confidence @1 :Float32;  # Of the number, 0 to 1.
@@ -586,7 +590,11 @@ struct SpeedSignState @0x9ccdc8676701b412 {
   }
 }
 
-struct CustomReserved13 @0xcd96dafb67a082d0 {
+struct SpeedSignTouch @0xcd96dafb67a082d0 {
+  # The driver touched a speed limit sign on the screen.
+  limitKph @0 :UInt16;  # The sign as it was shown.
+  ignored @1 :Bool;  # It was the grey one.
+  forget @2 :Bool;  # Held: delete what is saved of it. Otherwise ignore it from now on, or no longer.
 }
 
 struct CustomReserved14 @0xb057204d7deadf3f {
